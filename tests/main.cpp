@@ -33,6 +33,7 @@ struct sm : StateMachine<sm, Store>
     MOCK_METHOD(void, onError, (std::exception_ptr));
     MOCK_METHOD(TStates, getStates, ());
     MOCK_METHOD(TTransitions, getTransitions, ());
+    MOCK_METHOD(void, onEvent1, (const e1&));
 };
 
 struct s0 : State<s0, sm>
@@ -97,6 +98,9 @@ struct s7 : State<s7, sm>
 struct s8 : State<s8, sm>
 {
 };
+
+struct Done : FinalState<Done, sm> {};
+struct OtherDone : FinalState<OtherDone, sm> {};
 
 struct Visitor : IStateVisitor
 {
@@ -1131,6 +1135,198 @@ TEST_F(DsmFixture, test_enclosed_setup_registers_nested_states_and_transitions)
     _sm.processEvent(e0{});
     EXPECT_FALSE(_sm.checkStates<Source>());
     EXPECT_TRUE((_sm.checkStates<Composite, Target>()));
+}
+
+TEST_F(DsmFixture, test_final_state_completes_machine)
+{
+    _sm.addState<NiceMock<s0>, Entry>();
+    _sm.addState<Done>("done");
+    _sm.addTransition<s0, e0, Done>();
+    _sm.addTransition<sm, e1, sm, &sm::onEvent1>();
+    EXPECT_CALL(_sm, onEvent1(_)).Times(0);
+
+    EXPECT_FALSE(_sm.completed());
+    _sm.start();
+    EXPECT_FALSE(_sm.completed());
+    _sm.processEvent(e0{});
+
+    EXPECT_TRUE(_sm.completed());
+    EXPECT_TRUE(_sm.checkStates<Done>());
+    EXPECT_FALSE(_sm.checkStates<s0>());
+    Visitor visitor;
+    _sm.visit(visitor);
+    ASSERT_EQ(2u, visitor.states.size());
+    EXPECT_EQ("done", visitor.states.back());
+
+    _sm.processEvent(e1{});
+    _sm.postEvent(e1{});
+    _sm.deferEvent(e1{});
+    _sm.transit<s0>();
+    EXPECT_TRUE(_sm.checkStates<Done>());
+
+    _sm.stop();
+    EXPECT_FALSE(_sm.completed());
+    EXPECT_FALSE(_sm.checkStates<Done>());
+}
+
+TEST_F(DsmFixture, test_completion_discards_events_left_in_queue)
+{
+    _sm.addState<NiceMock<s0>, Entry>();
+    _sm.addState<Done>();
+    _sm.addTransition<s0, e0, s0, &s0::onEvent0>();
+    _sm.addTransition<s0, e2, Done>();
+    _sm.addTransition<sm, e1, sm, &sm::onEvent1>();
+    _sm.setHistory<sm>(History::Shallow);
+
+    auto* initial = _sm.getState<s0>();
+    ASSERT_NE(nullptr, initial);
+    EXPECT_CALL(*initial, onEvent0(_)).WillOnce(Invoke([&]() {
+        initial->postEvent(e2{});
+        initial->postEvent(e1{});
+    }));
+    EXPECT_CALL(_sm, onEvent1(_)).Times(0);
+
+    _sm.start();
+    _sm.processEvent(e0{});
+    ASSERT_TRUE(_sm.completed());
+
+    _sm.stop();
+    _sm.start();
+    EXPECT_TRUE(_sm.checkStates<s0>());
+    _sm.processEvent(e3{});
+    EXPECT_FALSE(_sm.completed());
+}
+
+TEST_F(DsmFixture, test_queued_transition_to_final_exits_current_state)
+{
+    _sm.addState<NiceMock<s0>, Entry>();
+    _sm.addState<NiceMock<s1>>();
+    _sm.addState<Done>();
+    _sm.addTransition<s0, e0, s0, &s0::onEvent0>();
+
+    auto* initial = _sm.getState<s0>();
+    auto* intermediate = _sm.getState<s1>();
+    ASSERT_NE(nullptr, initial);
+    ASSERT_NE(nullptr, intermediate);
+    EXPECT_CALL(*initial, onEvent0(_)).WillOnce(Invoke([&]() {
+        _sm.transit<s1>();
+        _sm.transit<Done>();
+    }));
+    EXPECT_CALL(*intermediate, onEntry()).Times(1);
+    EXPECT_CALL(*intermediate, onExit()).Times(1);
+
+    _sm.start();
+    _sm.processEvent(e0{});
+
+    EXPECT_TRUE(_sm.completed());
+    EXPECT_TRUE(_sm.checkStates<Done>());
+    EXPECT_FALSE(_sm.checkStates<s1>());
+}
+
+TEST_F(DsmFixture, test_machine_completes_after_all_orthogonal_regions)
+{
+    _sm.addState<NiceMock<s0>, Entry>();
+    _sm.addState<Done>();
+    _sm.addState<NiceMock<s1>, 1, Entry>();
+    _sm.addState<OtherDone, 1>();
+    _sm.addTransition<s0, e0, Done>();
+    _sm.addTransition<s1, e1, OtherDone>();
+
+    _sm.start();
+    _sm.processEvent(e0{});
+    EXPECT_TRUE(_sm.checkStates<Done>());
+    EXPECT_TRUE(_sm.checkStates<s1>());
+    EXPECT_FALSE(_sm.completed());
+
+    _sm.transit<s0>();
+    EXPECT_TRUE(_sm.checkStates<Done>());
+    EXPECT_FALSE(_sm.checkStates<s0>());
+
+    _sm.processEvent(e1{});
+    EXPECT_TRUE(_sm.completed());
+    EXPECT_TRUE(_sm.checkStates<Done>());
+    EXPECT_TRUE(_sm.checkStates<OtherDone>());
+}
+
+TEST_F(DsmFixture, test_nested_final_state_completes_composite_and_clears_region_history)
+{
+    _sm.addState<NiceMock<s0>, Entry>();
+    _sm.addState<s0, NiceMock<s1>, Entry>();
+    _sm.addState<s0, Done>();
+    _sm.addState<s1, NiceMock<s3>, Entry>();
+    _sm.addState<s1, NiceMock<s4>>();
+    _sm.addState<NiceMock<s2>>();
+    _sm.setHistory<s0, 0>(History::Deep);
+    _sm.addTransition<s3, e0, s4>();
+    _sm.addTransition<s1, e1, Done>();
+    _sm.addTransition<s0, e2, s2>();
+    _sm.addTransition<s2, e3, s0>();
+
+    auto* composite = _sm.getState<s0>();
+    ASSERT_NE(nullptr, composite);
+    _sm.start();
+    _sm.processEvent(e0{});
+    ASSERT_TRUE((_sm.checkStates<s0, s1, s4>()));
+
+    _sm.processEvent(e1{});
+    EXPECT_TRUE((_sm.checkStates<s0, Done>()));
+    EXPECT_TRUE(composite->completed());
+    EXPECT_FALSE(_sm.completed());
+
+    auto* done = _sm.getState<Done>();
+    ASSERT_NE(nullptr, done);
+    done->transit<s2>();
+    EXPECT_TRUE((_sm.checkStates<s0, Done>()));
+
+    _sm.processEvent(e2{});
+    EXPECT_TRUE(_sm.checkStates<s2>());
+    EXPECT_FALSE(composite->completed());
+    _sm.processEvent(e3{});
+    EXPECT_TRUE((_sm.checkStates<s0, s1, s3>()));
+    EXPECT_FALSE(composite->completed());
+}
+
+TEST_F(DsmFixture, test_final_state_rejects_children_and_outgoing_transitions)
+{
+    _sm.addState<Done, Entry>();
+    _sm.addState<NiceMock<s0>>();
+    EXPECT_CALL(_sm, onError(_))
+        .WillOnce(Invoke([](std::exception_ptr error) {
+            EXPECT_THAT(dsm::what(error), ::testing::HasSubstr("Cannot add a child state to final state"));
+        }))
+        .WillOnce(Invoke([](std::exception_ptr error) {
+            EXPECT_THAT(dsm::what(error), ::testing::HasSubstr("Source state is final"));
+        }));
+
+    _sm.addState<Done, s1, Entry>();
+    _sm.addTransition<Done, e0, s0>();
+
+    EXPECT_EQ(nullptr, _sm.getState<s1>());
+    _sm.start();
+    EXPECT_TRUE(_sm.completed());
+    EXPECT_TRUE(_sm.checkStates<Done>());
+}
+
+TEST_F(DsmFixture, test_enclosed_machine_can_transition_to_final_state)
+{
+    struct Initial : State<Initial, sm>
+    {
+        TTransitions getTransitions() override
+        {
+            return {createTransition<e0, Done>()};
+        }
+    };
+
+    EXPECT_CALL(_sm, getStates()).WillOnce(Invoke([&]() {
+        return TStates{_sm.createState<Initial, Entry>(), _sm.createState<Done>()};
+    }));
+
+    _sm.setup();
+    _sm.start();
+    EXPECT_TRUE(_sm.checkStates<Initial>());
+    _sm.processEvent(e0{});
+    EXPECT_TRUE(_sm.completed());
+    EXPECT_TRUE(_sm.checkStates<Done>());
 }
 
 TEST_F(DsmFixture, test_sm_visitor)
