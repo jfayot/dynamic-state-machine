@@ -8,6 +8,7 @@ using ::testing::Return;
 using ::testing::Invoke;
 using ::testing::InvokeWithoutArgs;
 
+#include <sstream>
 #include <string>
 #include <stdexcept>
 
@@ -400,6 +401,34 @@ TEST_F(DsmFixture, test_start_sm_with_initial_state)
     ASSERT_FALSE((_sm.checkStates<s1>()));
 }
 
+TEST_F(DsmFixture, test_running_machine_preserves_configuration)
+{
+    _sm.addState<NiceMock<s0>, Entry>();
+    _sm.addState<NiceMock<s1>>();
+    auto* initial = _sm.getState<s0>();
+    ASSERT_NE(nullptr, initial);
+    EXPECT_CALL(*initial, onEntry()).Times(1);
+    EXPECT_CALL(*initial, onExit()).Times(1);
+    EXPECT_CALL(_sm, getStates()).Times(0);
+
+    _sm.start();
+    _sm.start();
+    _sm.setup();
+    _sm.clear();
+    _sm.addState<s2>();
+    _sm.addTransition<s0, e0, s1>();
+    _sm.processEvent(e0{});
+
+    EXPECT_TRUE(_sm.checkStates<s0>());
+    EXPECT_EQ(nullptr, _sm.getState<s2>());
+
+    _sm.stop();
+    _sm.stop();
+    _sm.clear();
+    EXPECT_EQ(nullptr, _sm.getState<s0>());
+    EXPECT_EQ(nullptr, _sm.getState<s1>());
+}
+
 TEST_F(DsmFixture, test_external_transition_not_started)
 {
     _sm.addState<NiceMock<s0>, Entry>();
@@ -749,6 +778,52 @@ TEST_F(DsmFixture, test_ortho_states)
     ASSERT_TRUE((_sm.checkStates<s0, s3>()));
 }
 
+TEST_F(DsmFixture, test_event_transitions_in_both_orthogonal_regions)
+{
+    _sm.addState<s0, Entry>("parent");
+    _sm.addState<s0, s1, Entry>("first");
+    _sm.addState<s0, s2>("second");
+    _sm.addState<s0, s3, 1, Entry>("third");
+    _sm.addState<s0, s4, 1>("fourth");
+    _sm.addTransition<s1, e0, s2>();
+    _sm.addTransition<s3, e0, s4>();
+
+    _sm.start();
+    _sm.processEvent(e0{});
+
+    EXPECT_FALSE(_sm.checkStates<s1>());
+    EXPECT_FALSE(_sm.checkStates<s3>());
+    EXPECT_TRUE((_sm.checkStates<s0, s2>()));
+    EXPECT_TRUE((_sm.checkStates<s0, s4>()));
+
+    std::ostringstream output;
+    output << *_sm.getState<s0>();
+    EXPECT_EQ("parent[->second|->fourth]", output.str());
+}
+
+TEST_F(DsmFixture, test_parent_guard_allows_child_transition_when_rejected)
+{
+    _sm.addState<NiceMock<s0>, Entry>();
+    _sm.addState<s0, NiceMock<s1>, Entry>();
+    _sm.addState<s0, s2>();
+    _sm.addState<s3>();
+    _sm.addTransition<s0, e0, s0, &s0::onEvent0, &s0::guard, s3>();
+    _sm.addTransition<s1, e0, s2>();
+    auto* parent = _sm.getState<s0>();
+    ASSERT_NE(nullptr, parent);
+    EXPECT_CALL(*parent, guard(_)).WillOnce(Return(false)).WillOnce(Return(true));
+    EXPECT_CALL(*parent, onEvent0(_)).Times(1);
+
+    _sm.start();
+    _sm.processEvent(e0{});
+    EXPECT_TRUE((_sm.checkStates<s0, s2>()));
+
+    _sm.processEvent(e0{});
+    EXPECT_TRUE(_sm.checkStates<s3>());
+    EXPECT_FALSE(_sm.checkStates<s0>());
+    EXPECT_FALSE(_sm.checkStates<s2>());
+}
+
 TEST_F(DsmFixture, test_triggering_event)
 {
     e0 _e0;
@@ -851,6 +926,54 @@ TEST_F(DsmFixture, test_deep_history)
     ASSERT_TRUE((_sm.checkStates<s1, s3>()));
 }
 
+TEST_F(DsmFixture, test_clear_history_recursively_keeps_history_enabled)
+{
+    _sm.addState<s0, Entry>();
+    _sm.addState<s0, s1, Entry>();
+    _sm.addState<s0, s2>();
+    _sm.addTransition<s1, e0, s2>();
+    _sm.setHistory<sm>(History::Deep);
+
+    _sm.start();
+    _sm.processEvent(e0{});
+    ASSERT_TRUE((_sm.checkStates<s0, s2>()));
+    _sm.stop();
+    _sm.clearHistory<sm>(true);
+
+    _sm.start();
+    EXPECT_TRUE((_sm.checkStates<s0, s1>()));
+    EXPECT_EQ(History::Deep, (_sm.getHistory<sm, 0>()));
+    _sm.processEvent(e0{});
+    _sm.stop();
+
+    _sm.start();
+    EXPECT_TRUE((_sm.checkStates<s0, s2>()));
+}
+
+TEST_F(DsmFixture, test_reset_history_only_resets_selected_region_and_descendants)
+{
+    _sm.addState<s0, Entry>();
+    _sm.addState<s0, s1, Entry>();
+    _sm.addState<s2, 1, Entry>();
+    _sm.addState<s2, s3, Entry>();
+    _sm.setHistory<sm, 0>(History::Shallow);
+    _sm.setHistory<sm, 1>(History::Shallow);
+    _sm.setHistory<s0, 0>(History::Shallow);
+    _sm.setHistory<s2, 0>(History::Shallow);
+    ASSERT_EQ(History::Shallow, (_sm.getHistory<sm, 0>()));
+    ASSERT_EQ(History::Shallow, (_sm.getHistory<s0, 0>()));
+
+    _sm.resetHistory<sm, 0>(true);
+    EXPECT_EQ(std::nullopt, (_sm.getHistory<sm, 0>()));
+    EXPECT_EQ(std::nullopt, (_sm.getHistory<s0, 0>()));
+    EXPECT_EQ(History::Shallow, (_sm.getHistory<sm, 1>()));
+    EXPECT_EQ(History::Shallow, (_sm.getHistory<s2, 0>()));
+
+    _sm.resetHistory<sm>();
+    EXPECT_EQ(std::nullopt, (_sm.getHistory<sm, 1>()));
+    EXPECT_EQ(History::Shallow, (_sm.getHistory<s2, 0>()));
+}
+
 TEST_F(DsmFixture, test_history_error)
 {
     _sm.addState<sm, s0>();
@@ -891,6 +1014,39 @@ TEST_F(DsmFixture, test_post_event)
     ASSERT_TRUE((_sm.checkStates<s1>()));
 }
 
+TEST_F(DsmFixture, test_posted_events_are_processed_in_order)
+{
+    _sm.addState<NiceMock<s0>, Entry>();
+    _sm.addState<s1>();
+    _sm.addState<s2>();
+    _sm.addTransition<s0, e0, s0, &s0::onEvent0>();
+    _sm.addTransition<s0, e1, s1>();
+    _sm.addTransition<s1, e2, s2>();
+    auto* initial = _sm.getState<s0>();
+    ASSERT_NE(nullptr, initial);
+    EXPECT_CALL(*initial, onEvent0(_)).WillOnce(Invoke([&]() {
+        initial->postEvent(e1{});
+        initial->postEvent(e2{});
+    }));
+
+    _sm.start();
+    _sm.processEvent(e0{});
+
+    EXPECT_TRUE(_sm.checkStates<s2>());
+}
+
+TEST_F(DsmFixture, test_idle_post_event_processes_event_immediately)
+{
+    _sm.addState<s0, Entry>();
+    _sm.addState<s1>();
+    _sm.addTransition<s0, e0, s1>();
+
+    _sm.start();
+    _sm.postEvent(e0{});
+
+    EXPECT_TRUE(_sm.checkStates<s1>());
+}
+
 TEST_F(DsmFixture, test_defer_event)
 {
     _sm.addState<NiceMock<s0>, Entry>();
@@ -913,6 +1069,68 @@ TEST_F(DsmFixture, test_defer_event)
     ASSERT_TRUE(onEvent1Called);
 
     ASSERT_TRUE((_sm.checkStates<s1>()));
+}
+
+TEST_F(DsmFixture, test_deferred_event_from_action_retries_until_guard_passes)
+{
+    _sm.addState<NiceMock<s6>, Entry>();
+    _sm.addTransition<s6, e2, s6, &s6::onEvent2>();
+    _sm.addTransition<s6, e1, s6, &s6::onEvent1, &s6::guard>();
+    auto* initial = _sm.getState<s6>();
+    ASSERT_NE(nullptr, initial);
+
+    bool allowEvent = false;
+    int handled = 0;
+    EXPECT_CALL(*initial, onEvent2(_)).WillOnce(Invoke([&]() {
+        initial->deferEvent(e1{});
+    }));
+    EXPECT_CALL(*initial, guard(_)).Times(2).WillRepeatedly(Invoke([&]() {
+        return allowEvent;
+    }));
+    EXPECT_CALL(*initial, onEvent1(_)).WillOnce(Invoke([&]() { ++handled; }));
+
+    _sm.start();
+    _sm.processEvent(e2{});
+    EXPECT_EQ(0, handled);
+
+    allowEvent = true;
+    _sm.processEvent(e3{});
+    EXPECT_EQ(1, handled);
+    _sm.processEvent(e3{});
+    EXPECT_EQ(1, handled);
+}
+
+TEST_F(DsmFixture, test_enclosed_setup_registers_nested_states_and_transitions)
+{
+    struct Target : State<Target, sm> {};
+
+    struct Source : State<Source, sm>
+    {
+        TTransitions getTransitions() override
+        {
+            return {createTransition<e0, Target>()};
+        }
+    };
+
+    struct Composite : State<Composite, sm>
+    {
+        TStates getStates() override
+        {
+            return {createState<Source, Entry>(), createState<Target>()};
+        }
+    };
+
+    EXPECT_CALL(_sm, getStates()).WillOnce(Invoke([&]() {
+        return TStates{_sm.createState<Composite, 1, Entry>()};
+    }));
+
+    _sm.setup();
+    _sm.start();
+    ASSERT_TRUE((_sm.checkStates<Composite, Source>()));
+
+    _sm.processEvent(e0{});
+    EXPECT_FALSE(_sm.checkStates<Source>());
+    EXPECT_TRUE((_sm.checkStates<Composite, Target>()));
 }
 
 TEST_F(DsmFixture, test_sm_visitor)
@@ -961,7 +1179,7 @@ TEST_F(DsmFixture, test_posted_transition)
     ASSERT_TRUE(_ptr3.m_deferred);
     ASSERT_EQ(nullptr, _ptr4.m_evt);
     ASSERT_NE(nullptr, _ptr4.m_transition);
-    ASSERT_TRUE(_ptr3.m_deferred);
+    ASSERT_TRUE(_ptr4.m_deferred);
 }
 
 TEST_F(DsmFixture, test_add_transition_from_unknown_src_state)
