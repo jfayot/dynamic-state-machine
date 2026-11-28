@@ -177,7 +177,6 @@ namespace dsm
         virtual bool apply(details::TransitionBase* pTransition) const = 0;
 
         virtual EventBase* clone() const = 0;
-        virtual EventBase* moveClone() { return clone(); }
     };
 
     // Implementation details (not supposed to be used by client code)
@@ -420,7 +419,8 @@ namespace dsm
                 : PostedTransition(evt.clone(), deferred)
             {}
 
-            explicit PostedTransition(EventBase&& evt, bool deferred)
+            template <typename EventType>
+            explicit PostedTransition(Event<EventType>&& evt, bool deferred)
                 : PostedTransition(evt.moveClone(), deferred)
             {}
 
@@ -528,6 +528,8 @@ namespace dsm
     class Event : public EventBase
     {
     private:
+        friend struct details::PostedTransition;
+
         template <typename OtherDerivedType, typename SmType>
         friend class State;
 
@@ -563,7 +565,7 @@ namespace dsm
             return new DerivedType(derived());
         }
 
-        EventBase* moveClone() override
+        EventBase* moveClone()
         {
             if constexpr (std::is_move_constructible_v<DerivedType>)
                 return new DerivedType(std::move(derived()));

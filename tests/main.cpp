@@ -1114,7 +1114,8 @@ TEST_F(DsmFixture, test_defer_event_forwards_unhandled_payloads)
 {
     _sm.addState<s0, Entry>();
     _sm.addState<NiceMock<s6>>();
-    _sm.addTransition<s0, e0, s6>();
+    _sm.addTransition<s0, e3, s6>();
+    _sm.addTransition<s6, e0, s6, &s6::onEvent0>();
     _sm.addTransition<s6, PayloadEvent, s6, &s6::onPayload>();
     auto* state = _sm.getState<s6>();
     ASSERT_NE(nullptr, state);
@@ -1126,18 +1127,22 @@ TEST_F(DsmFixture, test_defer_event_forwards_unhandled_payloads)
             EXPECT_EQ(0, event.copies);
             EXPECT_EQ(1, event.moves);
         }));
-        EXPECT_CALL(*state, onPayload(_)).WillOnce(Invoke([](const PayloadEvent& event) {
+        EXPECT_CALL(*state, onPayload(_)).Times(2).WillRepeatedly(Invoke([](const PayloadEvent& event) {
             EXPECT_EQ("const", event.payload);
             EXPECT_EQ(1, event.copies);
             EXPECT_EQ(0, event.moves);
         }));
     }
 
+    EXPECT_CALL(*state, onEvent0(_)).Times(1);
+
     _sm.start();
     const PayloadEvent constant{"const"};
+    _sm.deferEvent(e0{});
     _sm.deferEvent(PayloadEvent{"movable"});
     _sm.deferEvent(std::move(constant));
-    _sm.processEvent(e0{});
+    _sm.deferEvent<PayloadEvent>(constant);
+    _sm.processEvent(e3{});
 }
 
 TEST_F(DsmFixture, test_defer_event_accepts_copy_only_rvalues)
