@@ -1,188 +1,185 @@
-# Dynamic StateMachine
+# Dynamic State Machine
 
-A Dynamic StateMachine where states and transitions are created runtime.
-
-## Project status
-
-![GitHub Release](https://img.shields.io/github/v/release/jfayot/dynamic-state-machine)
-[![Project Status: Active – The project has reached a stable, usable state and is being actively developed.](https://www.repostatus.org/badges/latest/active.svg)](https://www.repostatus.org/#active)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://github.com/jfayot/dynamic-state-machine/blob/main/LICENSE)
-
-## Build status
-
-[![Windows Build Status](https://github.com/jfayot/dynamic-state-machine/actions/workflows/windows.yml/badge.svg)](https://github.com/jfayot/dynamic-state-machine/actions/workflows/windows.yml)
-[![Linux Build Status](https://github.com/jfayot/dynamic-state-machine/actions/workflows/linux.yml/badge.svg)](https://github.com/jfayot/dynamic-state-machine/actions/workflows/linux.yml)
-[![MacOS Build Status](https://github.com/jfayot/dynamic-state-machine/actions/workflows/macos.yml/badge.svg)](https://github.com/jfayot/dynamic-state-machine/actions/workflows/macos.yml)
-
-## Quality
-
-[![Tests Status](https://github.com/jfayot/dynamic-state-machine/actions/workflows/tests.yml/badge.svg)](https://github.com/jfayot/dynamic-state-machine/actions/workflows/tests.yml)
+[![GitHub release](https://img.shields.io/github/v/release/jfayot/dynamic-state-machine)](https://github.com/jfayot/dynamic-state-machine/releases)
+[![License: MIT](https://img.shields.io/badge/license-MIT-yellow.svg)](LICENSE)
+[![Tests](https://github.com/jfayot/dynamic-state-machine/actions/workflows/tests.yml/badge.svg)](https://github.com/jfayot/dynamic-state-machine/actions/workflows/tests.yml)
 [![codecov](https://codecov.io/gh/jfayot/dynamic-state-machine/branch/main/graph/badge.svg)](https://codecov.io/gh/jfayot/dynamic-state-machine)
-[![CodeQL](https://github.com/jfayot/dynamic-state-machine/actions/workflows/codeql-analysis.yml/badge.svg)](https://github.com/jfayot/dynamic-state-machine/actions/workflows/codeql-analysis.yml)
-[![Coverity scan](https://scan.coverity.com/projects/25247/badge.svg)](https://scan.coverity.com/projects/dsm)
-[![Codacy Badge](https://app.codacy.com/project/badge/Grade/94a50b94b2f34494bd7c12426ad3fc88)](https://www.codacy.com/gh/jfayot/dynamic-state-machine/dashboard?utm_source=github.com&amp;utm_medium=referral&amp;utm_content=jfayot/dynamic-state-machine&amp;utm_campaign=Badge_Grade)
+
+Dynamic State Machine (DSM) is a header-only C++17 library for building state
+machines at runtime. Define states and transitions in code, then process typed
+events without adding a code-generation step or a non-standard dependency.
 
 ## Features
 
-* Flat-style and enclosed-style setup
-* Unlimited number of states and transitions
-* Hierarchical states
-* Entry and exit actions
-* Internal and external transitions
-* Transition actions
-* Transition guard conditions
-* State history (deep and shallow)
-* Event processing
-* Event deferring
-* Event posting
-* Orthogonal regions
-* Optional shared storage
-* Visitable
-* Observable (check current active states)
-* Exception handling
-* Platform independent, C++17
-* Header only
-* No external dependencies except STL
-* Moderate use of templates
+- Flat or state-enclosed machine definitions
+- Hierarchical states and orthogonal regions
+- Entry, exit, and transition actions
+- Guarded, internal, external, and self transitions
+- Shallow and deep state history
+- Event processing, posting, and deferral
+- Optional shared storage
+- State visitors and active-state inspection
+- Exception handling
+- Header-only, cross-platform C++17
+- No dependencies beyond the C++ standard library
 
-## Build and install
+## Quick start
 
-```bash
-cmake -B build -DCMAKE_INSTALL_PREFIX=/path/to/install/directory
+Create a machine with two states and one event:
+
+```cpp
+#include <cassert>
+#include <iostream>
+
+#include <dsm/dsm.hpp>
+
+using namespace dsm;
+
+struct Switch : Event<Switch> {};
+
+struct Light : StateMachine<Light> {};
+struct Off : State<Off, Light> {};
+struct On : State<On, Light> {};
+
+int main()
+{
+    Light light;
+
+    light.addState<Off, Entry>();
+    light.addState<On>();
+    light.addTransition<Off, Switch, On>();
+
+    light.start();
+    assert(light.checkStates<Off>());
+
+    light.processEvent(Switch{});
+    assert(light.checkStates<On>());
+
+    std::cout << light << '\n';
+}
+```
+
+`Entry` marks the initial state. After `start()`, `processEvent()` selects an
+eligible transition and updates the active state.
+
+## Add DSM to a CMake project
+
+DSM exposes the `dsm::dsm` interface target and propagates its C++17
+requirement to consumers.
+
+### Use an installed package
+
+Install DSM once:
+
+```sh
+cmake -S . -B build \
+  -DBUILD_DSM_EXAMPLES=OFF \
+  -DBUILD_DSM_TESTS=OFF \
+  -DCMAKE_INSTALL_PREFIX=/path/to/dsm
 cmake --build build --target install
 ```
 
-## Usage
-
-Either build and install dsm package and then use cmake's findPackage to include it in your project:
+Then consume it from another project:
 
 ```cmake
 cmake_minimum_required(VERSION 3.16)
+project(my_project LANGUAGES CXX)
 
-project(your_project
-  LANGUAGES CXX
-)
+find_package(dsm 0.1.1 REQUIRED)
 
-add_executable(your_target ${CMAKE_CURRENT_LIST_DIR}/main.cpp)
-
-findPackage(dsm VERSION 0.1.1 REQUIRED)
-
-target_link_libraries(your_target PRIVATE dsm::dsm)
+add_executable(my_app main.cpp)
+target_link_libraries(my_app PRIVATE dsm::dsm)
 ```
 
-Or include it directly in you project using CPM:
+Configure the consuming project with
+`-DCMAKE_PREFIX_PATH=/path/to/dsm` if the installation prefix is not in
+CMake's default search path.
+
+### Fetch it with CPM.cmake
+
+If your project already uses [CPM.cmake](https://github.com/cpm-cmake/CPM.cmake):
 
 ```cmake
-cmake_minimum_required(VERSION 3.16)
-
-project(your_project
-  LANGUAGES CXX
-)
-
-# download CPM.cmake
-file(
-  DOWNLOAD
-  https://github.com/cpm-cmake/CPM.cmake/releases/download/v0.40.2/CPM.cmake
-  ${CMAKE_CURRENT_BINARY_DIR}/cmake/CPM.cmake
-  EXPECTED_HASH SHA256=c8cdc32c03816538ce22781ed72964dc864b2a34a310d3b7104812a5ca2d835d
-)
-
-include(${CMAKE_CURRENT_BINARY_DIR}/cmake/CPM.cmake)
-
 CPMAddPackage("gh:jfayot/dynamic-state-machine@0.1.1")
 
-add_executable(your_target ${CMAKE_CURRENT_LIST_DIR}/main.cpp)
-
-target_link_libraries(your_target PRIVATE dsm::dsm)
+add_executable(my_app main.cpp)
+target_link_libraries(my_app PRIVATE dsm::dsm)
 ```
 
-## Basic example
+## Definition styles
 
-Considering the following minimal state machine, it can be coded as follows:
+The quick-start example uses the flat style: the machine is assembled by
+calling `addState()` and `addTransition()`. See
+[`minimal_flat.cpp`](examples/minimal_flat.cpp) for the complete example.
 
-![basic-uml](http://www.plantuml.com/plantuml/proxy?cache=no&src=https://raw.githubusercontent.com/jfayot/dynamic-state-machine/master/resources/basic.puml)
+DSM also supports an enclosed style, where each type declares its own
+configuration:
 
-### Flat-style StateMachine setup
+```cpp
+#include <dsm/dsm.hpp>
 
-[minimal_flat.cpp](./examples/minimal_flat.cpp)
+struct Machine;
+struct Switch : dsm::Event<Switch> {};
+struct On : dsm::State<On, Machine> {};
 
-```c++
-#include "dsm/dsm.hpp"
-#include <cassert>
-
-using namespace dsm;
-
-struct e1 : Event<e1> {};
-
-struct minimal : StateMachine<minimal> {};
-struct s0 : State<s0, minimal> {};
-struct s1 : State<s1, minimal> {};
-
-int main()
-{
-    minimal sm;
-
-    sm.addState<s0, Entry>();
-    sm.addState<s1>();
-    sm.addTransition<s0, e1, s1>();
-
-    sm.start();
-    assert(sm.checkStates<s0>());
-    std::cout << sm << std::endl;
-    sm.processEvent(e1{});
-    assert(sm.checkStates<s1>());
-    std::cout << sm << std::endl;
-}
-```
-
-### Enclosed-style StateMachine setup
-
-[minimal_enclosed.cpp](./examples/minimal_enclosed.cpp)
-
-```c++
-#include "dsm/dsm.hpp"
-#include <cassert>
-
-using namespace dsm;
-
-struct minimal;
-struct e1 : Event<e1> {};
-struct s1 : State<s1, minimal> {};
-struct s0 : State<s0, minimal> {
-    TTransitions getTransitions() override {
-        return { createTransition<e1, s1>() };
+struct Off : dsm::State<Off, Machine> {
+    dsm::TTransitions getTransitions() override
+    {
+        return {createTransition<Switch, On>()};
     }
 };
-struct minimal : StateMachine<minimal> {
-    TStates getStates() override {
-        return { createState<s0, Entry>(), createState<s1>() };
+
+struct Machine : dsm::StateMachine<Machine> {
+    dsm::TStates getStates() override
+    {
+        return {createState<Off, dsm::Entry>(), createState<On>()};
     }
 };
 
 int main()
 {
-    minimal sm;
-
-    sm.setup();
-
-    sm.start();
-    assert(sm.checkStates<s0>());
-    std::cout << sm << std::endl;
-    sm.processEvent(e1{});
-    assert(sm.checkStates<s1>());
-    std::cout << sm << std::endl;
+    Machine machine;
+    machine.setup();
+    machine.start();
 }
 ```
 
-## Other examples
+See [`minimal_enclosed.cpp`](examples/minimal_enclosed.cpp) for a runnable
+version.
 
-| Title              | UML | Source file |
-| ------------------ | --- | ----------- |
-| entry/exit actions | ![entry_exit_actions](http://www.plantuml.com/plantuml/proxy?cache=no&src=https://raw.githubusercontent.com/jfayot/dynamic-state-machine/master/resources/entry_exit_actions.puml) | [entry_exit_actions.cpp](./examples/entry_exit_actions.cpp) |
-| transition action  | ![transition_action](http://www.plantuml.com/plantuml/proxy?cache=no&src=https://raw.githubusercontent.com/jfayot/dynamic-state-machine/master/resources/transition_action.puml) | [transition_action.cpp](./examples/transition_action.cpp) |
-| transition guard   | ![transition_guard](http://www.plantuml.com/plantuml/proxy?cache=no&src=https://raw.githubusercontent.com/jfayot/dynamic-state-machine/master/resources/transition_guard.puml) | [transition_guard.cpp](./examples/transition_guard.cpp) |
-| self transition    | ![self_transition](http://www.plantuml.com/plantuml/proxy?cache=no&src=https://raw.githubusercontent.com/jfayot/dynamic-state-machine/master/resources/self_transition.puml) | [self_transition.cpp](./examples/self_transition.cpp) |
-| composite state    | ![composite_state](http://www.plantuml.com/plantuml/proxy?cache=no&src=https://raw.githubusercontent.com/jfayot/dynamic-state-machine/master/resources/composite_state.puml) | [composite_state.cpp](./examples/composite_state.cpp) |
-| shallow history    | ![shallow_history](http://www.plantuml.com/plantuml/proxy?cache=no&src=https://raw.githubusercontent.com/jfayot/dynamic-state-machine/master/resources/shallow_history.puml) | [shallow_history.cpp](./examples/shallow_history.cpp) |
-| deep history       | ![deep_history](http://www.plantuml.com/plantuml/proxy?cache=no&src=https://raw.githubusercontent.com/jfayot/dynamic-state-machine/master/resources/deep_history.puml) | [deep_history.cpp](./examples/deep_history.cpp) |
-| orthogonal regions | ![orthogonal_regions](http://www.plantuml.com/plantuml/proxy?cache=no&src=https://raw.githubusercontent.com/jfayot/dynamic-state-machine/master/resources/orthogonal_regions.puml) | [orthogonal_regions.cpp](./examples/orthogonal_regions.cpp) |
+## Examples
+
+| Concept | Source | Diagram |
+| --- | --- | --- |
+| Minimal flat machine | [`minimal_flat.cpp`](examples/minimal_flat.cpp) | [`basic.puml`](resources/basic.puml) |
+| Minimal enclosed machine | [`minimal_enclosed.cpp`](examples/minimal_enclosed.cpp) | [`basic.puml`](resources/basic.puml) |
+| Entry and exit actions | [`entry_exit_actions.cpp`](examples/entry_exit_actions.cpp) | [`entry_exit_actions.puml`](resources/entry_exit_actions.puml) |
+| Transition action | [`transition_action.cpp`](examples/transition_action.cpp) | [`transition_action.puml`](resources/transition_action.puml) |
+| Transition guard | [`transition_guard.cpp`](examples/transition_guard.cpp) | [`transition_guard.puml`](resources/transition_guard.puml) |
+| Self transition | [`self_transition.cpp`](examples/self_transition.cpp) | [`self_transition.puml`](resources/self_transition.puml) |
+| Composite state | [`composite_state.cpp`](examples/composite_state.cpp) | [`composite_state.puml`](resources/composite_state.puml) |
+| Shallow history | [`shallow_history.cpp`](examples/shallow_history.cpp) | [`shallow_history.puml`](resources/shallow_history.puml) |
+| Deep history | [`deep_history.cpp`](examples/deep_history.cpp) | [`deep_history.puml`](resources/deep_history.puml) |
+| Orthogonal regions | [`orthogonal_regions.cpp`](examples/orthogonal_regions.cpp) | [`orthogonal_regions.puml`](resources/orthogonal_regions.puml) |
+
+## Build and test
+
+Requirements:
+
+- A C++17 compiler
+- CMake 3.20 or newer
+- Internet access during the first configure, while CMake downloads its build
+  dependencies
+
+```sh
+cmake -S . -B build
+cmake --build build
+ctest --test-dir build --output-on-failure
+```
+
+The default standalone build includes tests and all examples. Use
+`-DBUILD_DSM_TESTS=OFF` or `-DBUILD_DSM_EXAMPLES=OFF` to disable either group.
+
+## License
+
+Dynamic State Machine is available under the [MIT License](LICENSE).
