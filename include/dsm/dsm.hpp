@@ -592,12 +592,6 @@ namespace dsm
             StateBase* commonAncestor = nullptr;
 
             /**
-             * @brief   srcOutermost
-             * @details The outermost state containing the source state. In the simplest case, this corresponds to the source state itself
-             */
-            StateBase* srcOutermost = nullptr;
-
-            /**
              * @brief   dstOutermost
              * @details The outermost state containing the destination state. In the simplest case, this corresponds to the destination state itself
              */
@@ -747,8 +741,9 @@ namespace dsm
                 // Stop current sub-state if any
                 if (m_currentState != nullptr) m_currentState->stopImpl(evt);
 
-                // Backup last visited sub-state
-                m_lastVisitedState = m_currentState;
+                // A region that reached a final state starts fresh on re-entry.
+                if (m_currentState != nullptr && m_currentState->isFinal()) clearHistory(true);
+                else m_lastVisitedState = m_currentState;
 
                 // Reset current sub-state
                 m_currentState = nullptr;
@@ -961,6 +956,20 @@ namespace dsm
         }
 
         /**
+         * @brief   Checks whether this active state is final or all its regions reached a final state.
+         * @details A completed machine ignores events and stays active for inspection until stop().
+         */
+        bool completed() const
+        {
+            if (!m_started) return false;
+            if (isFinal()) return true;
+            return !m_regions.empty() && std::all_of(m_regions.begin(), m_regions.end(), [](const auto& entry) {
+                const auto* current = entry.second->m_currentState;
+                return current != nullptr && current->isFinal();
+            });
+        }
+
+        /**
          * @brief   contains
          * @details Recursively searches for the provided state
          * @return  true if state found, false otherwise
@@ -1012,6 +1021,8 @@ namespace dsm
         }
 
     private:
+        virtual bool isFinal() const { return false; }
+
         /**
          * @brief           visitImpl
          * @param[in,out]   visitor: applied visitor
@@ -1214,7 +1225,10 @@ namespace dsm
          */
         void addState(StateBase* parent)
         {
-            // parent cannot be null by design
+            if (parent->isFinal())
+            {
+                throw details::SmError() << "Cannot add a child state to final state '" << parent->name() << "'";
+            }
 
             Region* region{ nullptr };
             auto itRegion = parent->m_regions.find(m_regionIndex);
@@ -1429,8 +1443,13 @@ namespace dsm
         {
             if (this == data.commonAncestor)
             {
-                if (data.srcOutermost != nullptr && true == data.srcOutermost->m_started) data.srcOutermost->stopImpl(evt);
-                bool propagate = Propagate(propagateHistory, data.dstOutermost->m_parentRegion);
+                auto* region = data.dstOutermost->m_parentRegion;
+                if (auto* current = region->m_currentState)
+                {
+                    if (current->isFinal()) return false;
+                    if (current->m_started) current->stopImpl(evt);
+                }
+                bool propagate = Propagate(propagateHistory, region);
                 data.dst->startAncestors(evt, data, this, propagate);
                 return true;
             }
@@ -1490,17 +1509,15 @@ namespace dsm
          * @brief       getTransitionData
          * param[in]    dst: the destination state
          * @details     Calculates the transition data for transitions performed from the top state machine.
-         *              In this case, the common ancestor is the first started state containing the destination,
-         *              the source outermost is the current state of the common ancestor,
-         *              and the destination outermost is the common ancestor's child
+         *              The common ancestor is the first started state containing the destination.
+         *              The outermost destination is that ancestor's child on the path to the destination.
          * @return      A non null transition data structure if it could be computed, nullopt otherwise
          */
         std::optional<TransitionData> getTransitionData(StateBase* dst)
         {
             if (nullptr == this->m_parentState) return std::nullopt;
             if (false == this->m_parentState->m_started) return this->m_parentState->getTransitionData(dst);
-            auto srcOutermost = this->m_parentRegion->m_currentState;
-            return TransitionData{ this->m_parentState, srcOutermost, this, srcOutermost, dst };
+            return TransitionData{ this->m_parentState, this, this->m_parentRegion->m_currentState, dst };
         }
 
         /**
@@ -1513,9 +1530,8 @@ namespace dsm
         std::optional<TransitionData> getTransitionData(StateBase* src, StateBase* dst)
         {
             if (nullptr == this->m_parentState) return std::nullopt;
-            auto srcOutermost = this->m_parentRegion->getOutermost(src, this);
-            if (nullptr == srcOutermost) return this->m_parentState->getTransitionData(src, dst);
-            return TransitionData{ this->m_parentState, srcOutermost, this, src, dst };
+            if (nullptr == this->m_parentRegion->getOutermost(src, this)) return this->m_parentState->getTransitionData(src, dst);
+            return TransitionData{ this->m_parentState, this, src, dst };
         }
 
         /**
@@ -1621,6 +1637,11 @@ namespace dsm
             else return false;
         }
 
+        bool canProcess() const
+        {
+            return m_topSm != nullptr && m_topSm->started() && !m_topSm->completed() && !isFinal();
+        }
+
         bool isProcessing() const
         {
             if (nullptr == m_topSm) return false;
@@ -1691,10 +1712,15 @@ namespace dsm
             static_assert(details::is_event_v<EventType>, "EventType must inherit from Event");
 
             // Retrieve and check the source state
-            auto srcState = topSm()->template getDescendantImpl<SrcState>();
+            StateBase* srcState = topSm()->template getDescendantImpl<SrcState>();
             if (nullptr == srcState)
             {
                 throw details::SmError() << ErrorMessage<SrcState, EventType, DstState>() << "Source state '" << details::Name<SrcState>() << "' not found";
+            }
+
+            if (srcState->isFinal())
+            {
+                throw details::SmError() << ErrorMessage<SrcState, EventType, DstState>() << "Source state is final";
             }
 
             // Retrieve and check the destination state
@@ -2123,8 +2149,7 @@ namespace dsm
         {
             static_assert(details::is_state_v<DstState>, "DstState must inherit from State");
 
-            if (nullptr == m_topSm) return;
-            if (false == topSm()->started()) return;
+            if (!canProcess()) return;
 
             // Retrieve and check the destination state
             auto dstState = topSm()->template getDescendantImpl<DstState>();
@@ -2161,8 +2186,7 @@ namespace dsm
         {
             static_assert(details::is_state_v<DstState>, "DstState must inherit from State");
 
-            if (nullptr == m_topSm) return;
-            if (false == topSm()->started()) return;
+            if (!canProcess()) return;
 
             // Retrieve and check the destination state
             auto dstState = topSm()->template getDescendantImpl<DstState>();
@@ -2200,8 +2224,7 @@ namespace dsm
         {
             static_assert(details::is_event_v<EventType>, "EventType must inherit from Event");
 
-            if (nullptr == m_topSm) return;
-            if (false == topSm()->started()) return;
+            if (!canProcess()) return;
 
             if (false == isProcessing())
             {
@@ -2226,8 +2249,7 @@ namespace dsm
         {
             static_assert(details::is_event_v<EventType>, "EventType must inherit from Event");
 
-            if (nullptr == m_topSm) return;
-            if (false == topSm()->started()) return;
+            if (!canProcess()) return;
 
             // If post from top-sm, it is equivalent to processEvent
             if (false == isProcessing())
@@ -2241,6 +2263,22 @@ namespace dsm
                 topSm()->m_postedTransitions.emplace(evt.clone());
             }
         }
+    };
+
+    /**
+     * @brief   A leaf state that completes its enclosing region when entered.
+     * @details Derive a named state from FinalState<DerivedType, SmType> and register it
+     *          with addState() or createState() as a transition target.
+     */
+    template <typename DerivedType, typename SmType>
+    class FinalState : public State<DerivedType, SmType>
+    {
+    private:
+        bool isFinal() const override final { return true; }
+        void onEntry() override final {}
+        void onExit() override final {}
+        TStates getStates() override final { return {}; }
+        TTransitions getTransitions() override final { return {}; }
     };
 
     /**
@@ -2275,6 +2313,12 @@ namespace dsm
         mutable std::deque<details::PostedTransition> m_pendingTransitions;
         mutable std::queue<details::PostedTransition> m_postedTransitions;
 
+        void clearQueuedTransitions()
+        {
+            m_pendingTransitions.clear();
+            while (!m_postedTransitions.empty()) m_postedTransitions.pop();
+        }
+
         /**
          * @brief       Derived
          * @details     Returns the state machine's derived pointer type
@@ -2306,11 +2350,7 @@ namespace dsm
             clear();
             stop();
 
-            m_pendingTransitions.clear();
-            while (false == m_postedTransitions.empty())
-            {
-                m_postedTransitions.pop();
-            }
+            clearQueuedTransitions();
 
             delete m_store;
             m_store = nullptr;
@@ -2385,8 +2425,9 @@ namespace dsm
         {
             if (!this->started()) return;
 
-            // Forward to implementation
+            const bool wasCompleted = this->completed();
             this->stopImpl(nullptr);
+            if (wasCompleted) clearQueuedTransitions();
         }
 
         /**
@@ -2829,15 +2870,14 @@ namespace dsm
         {
             static_assert(details::is_event_v<EventType>, "EventType must inherit from Event");
 
-            if (nullptr == this->m_topSm) return;
-            if (!this->started()) return;
+            if (!this->canProcess()) return;
 
             this->preProcess();
 
             // Forward to implementation
             this->processEventImpl(evt, false);
 
-            do
+            while (!this->completed())
             {
                 // Transfer elements from posted to pending
                 while (false == m_postedTransitions.empty())
@@ -2848,7 +2888,7 @@ namespace dsm
 
                 // Loop over pending transitions and executed the corresponding callbacks
                 auto it = m_pendingTransitions.begin();
-                while (it != m_pendingTransitions.end())
+                while (it != m_pendingTransitions.end() && !this->completed())
                 {
                     details::PostedTransition& pending = *it;
                     if (nullptr == pending.m_transition) // Posted or deferred events
@@ -2869,9 +2909,8 @@ namespace dsm
                         it = m_pendingTransitions.erase(it);
                     }
                 }
+                if (m_postedTransitions.empty()) break;
             }
-            // Repeat until no more posted transition
-            while (false == m_postedTransitions.empty());
 
             this->postProcess();
         }
