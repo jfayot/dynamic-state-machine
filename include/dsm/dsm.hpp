@@ -15,6 +15,7 @@
 #include <optional>
 #include <algorithm>
 #include <type_traits>
+#include <utility>
 
 /**
  * Test for non-portable GNU extension compatibility.
@@ -414,6 +415,15 @@ namespace dsm
                 , m_deferred{ deferred }
             {}
 
+            explicit PostedTransition(const EventBase& evt, bool deferred)
+                : PostedTransition(evt.clone(), deferred)
+            {}
+
+            template <typename EventType>
+            explicit PostedTransition(Event<EventType>&& evt, bool deferred)
+                : PostedTransition(evt.moveClone(), deferred)
+            {}
+
             explicit PostedTransition(TransitionBase* transition, bool deferred = false)
                 : m_transition{ transition }
                 , m_deferred{ deferred }
@@ -518,6 +528,8 @@ namespace dsm
     class Event : public EventBase
     {
     private:
+        friend struct details::PostedTransition;
+
         template <typename OtherDerivedType, typename SmType>
         friend class State;
 
@@ -551,6 +563,14 @@ namespace dsm
         EventBase* clone() const override
         {
             return new DerivedType(derived());
+        }
+
+        EventBase* moveClone()
+        {
+            if constexpr (std::is_move_constructible_v<DerivedType>)
+                return new DerivedType(std::move(derived()));
+            else
+                return clone();
         }
 
         bool apply(details::TransitionBase* pTransition) const override
@@ -1824,6 +1844,24 @@ namespace dsm
             topSm()->m_processing = false;
         }
 
+        template <typename EventType>
+        void submitEvent(EventType&& evt, bool deferred) const
+        {
+            static_assert(details::is_event_v<std::decay_t<EventType>>, "EventType must inherit from Event");
+
+            if (!canProcess()) return;
+
+            if (!isProcessing())
+            {
+                preProcess();
+                const bool handled = processEventImpl(evt, false);
+                postProcess();
+                if (!deferred || handled) return;
+            }
+
+            topSm()->m_postedTransitions.emplace(std::forward<EventType>(evt), deferred);
+        }
+
     public:
         /**
          * @brief   trigEvent
@@ -2215,53 +2253,36 @@ namespace dsm
         }
 
         /**
-         * @brief       deferEvent
-         * param[in]    evt: Event to defer
-         * @details     Defers the provided event. The event shall be processed as soon as the state machine enters back into the state that handles this kind of event
+         * @brief       Defers the event until a state handles it.
+         * @details     The queue copies lvalues and moves non-const rvalues when supported.
          */
         template <typename EventType>
         void deferEvent(const EventType& evt) const
         {
-            static_assert(details::is_event_v<EventType>, "EventType must inherit from Event");
+            submitEvent(evt, true);
+        }
 
-            if (!canProcess()) return;
-
-            if (false == isProcessing())
-            {
-                preProcess();
-                if (false == processEventImpl(evt, false)) topSm()->m_postedTransitions.emplace(evt.clone(), true);
-                postProcess();
-            }
-            else
-            {
-                topSm()->m_postedTransitions.emplace(evt.clone(), true);
-            }
+        template <typename EventType>
+        void deferEvent(EventType&& evt) const
+        {
+            submitEvent(std::forward<EventType>(evt), true);
         }
 
         /**
-         * @brief       postEvent
-         * param[in]    evt: Event to defer
-         * @details     Posts the provided event. This might be called from within a state during the processing of another event
-         *              The posted event will be processed as soon as the ongoing event processing will be completed
+         * @brief       Posts an event for processing after the ongoing event.
+         * @details     Processes the event immediately if idle. The queue copies lvalues
+         *              and moves non-const rvalues when supported.
          */
         template <typename EventType>
         void postEvent(const EventType& evt) const
         {
-            static_assert(details::is_event_v<EventType>, "EventType must inherit from Event");
+            submitEvent(evt, false);
+        }
 
-            if (!canProcess()) return;
-
-            // If post from top-sm, it is equivalent to processEvent
-            if (false == isProcessing())
-            {
-                preProcess();
-                processEventImpl(evt, false);
-                postProcess();
-            }
-            else
-            {
-                topSm()->m_postedTransitions.emplace(evt.clone());
-            }
+        template <typename EventType>
+        void postEvent(EventType&& evt) const
+        {
+            submitEvent(std::forward<EventType>(evt), false);
         }
     };
 

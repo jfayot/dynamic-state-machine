@@ -11,6 +11,7 @@ using ::testing::InvokeWithoutArgs;
 #include <sstream>
 #include <string>
 #include <stdexcept>
+#include <utility>
 
 using namespace dsm;
 
@@ -25,6 +26,24 @@ struct e0 : Event<e0>{};
 struct e1 : Event<e1> {};
 struct e2 : Event<e2> {};
 struct e3 : Event<e3> {};
+
+struct PayloadEvent : Event<PayloadEvent>
+{
+    explicit PayloadEvent(std::string payload) : payload(std::move(payload)) {}
+
+    PayloadEvent(const PayloadEvent& other)
+        : Event<PayloadEvent>(other), payload(other.payload), copies(other.copies + 1), moves(other.moves)
+    {}
+
+    PayloadEvent(PayloadEvent&& other)
+        : Event<PayloadEvent>(std::move(other)), payload(std::move(other.payload)),
+          copies(other.copies), moves(other.moves + 1)
+    {}
+
+    std::string payload;
+    int copies = 0;
+    int moves = 0;
+};
 
 struct sm : StateMachine<sm, Store>
 {
@@ -88,6 +107,7 @@ struct s6 : State<s6, sm>
     MOCK_METHOD(void, onEvent0, (const e0&));
     MOCK_METHOD(void, onEvent1, (const e1&));
     MOCK_METHOD(void, onEvent2, (const e2&));
+    MOCK_METHOD(void, onPayload, (const PayloadEvent&));
     MOCK_METHOD(bool, guard, (const e1&));
 };
 
@@ -1049,6 +1069,102 @@ TEST_F(DsmFixture, test_idle_post_event_processes_event_immediately)
     _sm.postEvent(e0{});
 
     EXPECT_TRUE(_sm.checkStates<s1>());
+}
+
+TEST_F(DsmFixture, test_post_event_forwards_only_queued_payloads)
+{
+    _sm.addState<NiceMock<s6>, Entry>();
+    _sm.addTransition<s6, e0, s6, &s6::onEvent0>();
+    _sm.addTransition<s6, PayloadEvent, s6, &s6::onPayload>();
+    auto* state = _sm.getState<s6>();
+    ASSERT_NE(nullptr, state);
+
+    PayloadEvent immediate{"immediate"};
+    PayloadEvent lvalue{"lvalue"};
+    EXPECT_CALL(*state, onEvent0(_)).WillOnce(Invoke([&]() {
+        PayloadEvent temporary{"queued"};
+        Event<PayloadEvent>& base = temporary;
+        _sm.postEvent(std::move(base));
+        _sm.postEvent<PayloadEvent>(lvalue);
+    }));
+    {
+        ::testing::InSequence order;
+        EXPECT_CALL(*state, onPayload(_)).WillOnce(Invoke([&](const PayloadEvent& event) {
+            EXPECT_EQ(&immediate, &event);
+        }));
+        EXPECT_CALL(*state, onPayload(_)).WillOnce(Invoke([](const PayloadEvent& event) {
+            EXPECT_EQ("queued", event.payload);
+            EXPECT_EQ(0, event.copies);
+            EXPECT_EQ(1, event.moves);
+        }));
+        EXPECT_CALL(*state, onPayload(_)).WillOnce(Invoke([](const PayloadEvent& event) {
+            EXPECT_EQ("lvalue", event.payload);
+            EXPECT_EQ(1, event.copies);
+            EXPECT_EQ(0, event.moves);
+        }));
+    }
+
+    _sm.start();
+    _sm.postEvent(std::move(immediate));
+    _sm.processEvent(e0{});
+    EXPECT_EQ("lvalue", lvalue.payload);
+}
+
+TEST_F(DsmFixture, test_defer_event_forwards_unhandled_payloads)
+{
+    _sm.addState<s0, Entry>();
+    _sm.addState<NiceMock<s6>>();
+    _sm.addTransition<s0, e3, s6>();
+    _sm.addTransition<s6, e0, s6, &s6::onEvent0>();
+    _sm.addTransition<s6, PayloadEvent, s6, &s6::onPayload>();
+    auto* state = _sm.getState<s6>();
+    ASSERT_NE(nullptr, state);
+
+    {
+        ::testing::InSequence order;
+        EXPECT_CALL(*state, onPayload(_)).WillOnce(Invoke([](const PayloadEvent& event) {
+            EXPECT_EQ("movable", event.payload);
+            EXPECT_EQ(0, event.copies);
+            EXPECT_EQ(1, event.moves);
+        }));
+        EXPECT_CALL(*state, onPayload(_)).Times(2).WillRepeatedly(Invoke([](const PayloadEvent& event) {
+            EXPECT_EQ("const", event.payload);
+            EXPECT_EQ(1, event.copies);
+            EXPECT_EQ(0, event.moves);
+        }));
+    }
+
+    EXPECT_CALL(*state, onEvent0(_)).Times(1);
+
+    _sm.start();
+    const PayloadEvent constant{"const"};
+    _sm.deferEvent(e0{});
+    _sm.deferEvent(PayloadEvent{"movable"});
+    _sm.deferEvent(std::move(constant));
+    _sm.deferEvent<PayloadEvent>(constant);
+    _sm.processEvent(e3{});
+}
+
+TEST_F(DsmFixture, test_defer_event_accepts_copy_only_rvalues)
+{
+    struct CopyOnly : Event<CopyOnly>
+    {
+        CopyOnly() = default;
+        CopyOnly(const CopyOnly&) = default;
+        CopyOnly(CopyOnly&&) = delete;
+    };
+
+    _sm.addState<s0, Entry>();
+    _sm.addState<s1>();
+    _sm.addState<s2>();
+    _sm.addTransition<s0, e0, s1>();
+    _sm.addTransition<s1, CopyOnly, s2>();
+
+    _sm.start();
+    _sm.deferEvent(CopyOnly{});
+    EXPECT_TRUE(_sm.checkStates<s0>());
+    _sm.processEvent(e0{});
+    EXPECT_TRUE(_sm.checkStates<s2>());
 }
 
 TEST_F(DsmFixture, test_defer_event)
