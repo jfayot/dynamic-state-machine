@@ -27,5 +27,4 @@ if (ENABLE_DSM_COVERAGE)
 endif()
 
 include(GoogleTest)
-enable_testing()
 gtest_discover_tests(tests)

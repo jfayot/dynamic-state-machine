@@ -75,6 +75,7 @@ if (BUILD_DSM_EXAMPLES)
 endif()
 
 if (BUILD_DSM_TESTS)
+  enable_testing()
   add_subdirectory(tests)
 endif()
 
