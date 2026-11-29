@@ -1191,7 +1191,7 @@ TEST_F(DsmFixture, test_posted_events_are_processed_in_order)
     });
 
     _sm.start();
-    _sm.processEvent(e0{});
+    _sm.postEvent(e0{});
 
     EXPECT_TRUE(_sm.checkStates<s2>());
 }
@@ -1204,6 +1204,105 @@ TEST_F(DsmFixture, test_idle_post_event_processes_event_immediately)
 
     _sm.start();
     _sm.postEvent(e0{});
+
+    EXPECT_TRUE(_sm.checkStates<s1>());
+}
+
+TEST_F(DsmFixture, test_reentrant_process_event_waits_for_the_current_transition)
+{
+    _sm.addState<s0, Entry>();
+    _sm.addState<s1>();
+    _sm.addState<s2>();
+    _sm.addTransition<s0, e0, s1>([&](const e0&) {
+        _sm.processEvent(e1{});
+        EXPECT_TRUE(_sm.checkStates<s0>());
+    });
+    _sm.addTransition<s1, e1, s2>();
+
+    _sm.start();
+    _sm.processEvent(e0{});
+
+    EXPECT_TRUE(_sm.checkStates<s2>());
+}
+
+TEST_F(DsmFixture, test_events_posted_on_start_wait_for_all_regions)
+{
+    _sm.addState<NiceMock<s0>, Entry>();
+    _sm.addState<s1, 1, Entry>();
+    _sm.addState<s2, 1>();
+    _sm.addTransition<s1, e0, s2>();
+    auto* initial = _sm.getState<s0>();
+    ASSERT_NE(nullptr, initial);
+    EXPECT_CALL(*initial, onEntry()).WillOnce([&]() { _sm.postEvent(e0{}); });
+
+    _sm.start();
+
+    EXPECT_TRUE(_sm.checkStates<s0>());
+    EXPECT_TRUE(_sm.checkStates<s2>());
+}
+
+TEST_F(DsmFixture, test_direct_transition_drains_posted_events)
+{
+    _sm.addState<s0, Entry>();
+    _sm.addState<NiceMock<s1>>();
+    _sm.addState<s2>();
+    _sm.addTransition<s1, e1, s2>();
+    auto* intermediate = _sm.getState<s1>();
+    ASSERT_NE(nullptr, intermediate);
+    EXPECT_CALL(*intermediate, onEntry()).WillOnce([&]() { _sm.postEvent(e1{}); });
+
+    _sm.start();
+    _sm.transit<s1>();
+
+    EXPECT_TRUE(_sm.checkStates<s2>());
+}
+
+TEST_F(DsmFixture, test_handled_deferred_event_drains_posted_events)
+{
+    _sm.addState<s0, Entry>();
+    _sm.addState<s1>();
+    _sm.addState<s2>();
+    _sm.addTransition<s0, e0, s1>([&](const e0&) { _sm.postEvent(e1{}); });
+    _sm.addTransition<s1, e1, s2>();
+
+    _sm.start();
+    _sm.deferEvent(e0{});
+
+    EXPECT_TRUE(_sm.checkStates<s2>());
+}
+
+TEST_F(DsmFixture, test_clear_discards_deferred_events)
+{
+    _sm.addState<s0, Entry>();
+    _sm.start();
+    _sm.deferEvent(e1{});
+    _sm.stop();
+    _sm.clear();
+
+    _sm.addState<s0, Entry>();
+    _sm.addState<s1>();
+    _sm.addTransition<s0, e1, s1>();
+    _sm.start();
+    _sm.processEvent(e0{});
+
+    EXPECT_TRUE(_sm.checkStates<s0>());
+}
+
+TEST_F(DsmFixture, test_dispatch_recovers_when_error_handler_throws)
+{
+    _sm.addState<NiceMock<s0>, Entry>();
+    _sm.addState<s1>();
+    _sm.addTransition<s0, e0>([](const e0&) { throw std::runtime_error("action"); });
+    _sm.addTransition<s0, e1, s1>();
+    auto* initial = _sm.getState<s0>();
+    ASSERT_NE(nullptr, initial);
+    EXPECT_CALL(*initial, onError(_)).WillOnce([](std::exception_ptr) {
+        throw std::runtime_error("reported error");
+    });
+
+    _sm.start();
+    EXPECT_THROW(_sm.postEvent(e0{}), std::runtime_error);
+    _sm.postEvent(e1{});
 
     EXPECT_TRUE(_sm.checkStates<s1>());
 }
