@@ -1845,7 +1845,7 @@ namespace dsm
 
             bool handled = false;
             topSm()->dispatch([&]() { handled = processEventImpl(evt, false); });
-            if (deferred && !handled && canProcess())
+            if (deferred && !handled && topSm()->canDrain())
             {
                 topSm()->m_postedTransitions.emplace(std::forward<EventType>(evt), true);
             }
@@ -2362,7 +2362,8 @@ namespace dsm
         {
             while (canDrain())
             {
-                while (!m_postedTransitions.empty())
+                const auto postedCount = m_postedTransitions.size();
+                for (std::size_t i = 0; i < postedCount; ++i)
                 {
                     m_pendingTransitions.push_back(std::move(m_postedTransitions.front()));
                     m_postedTransitions.pop();
