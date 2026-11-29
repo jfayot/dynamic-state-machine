@@ -11,6 +11,8 @@ using ::testing::InvokeWithoutArgs;
 #include <sstream>
 #include <string>
 #include <stdexcept>
+#include <functional>
+#include <memory>
 #include <utility>
 
 using namespace dsm;
@@ -589,6 +591,142 @@ TEST_F(DsmFixture, test_external_transition_action_guard_false)
     _sm.processEvent(e0{});
 
     ASSERT_TRUE((_sm.checkStates<s0>()));
+}
+
+TEST_F(DsmFixture, test_flat_transition_accepts_capturing_callables)
+{
+    _sm.addState<NiceMock<s0>, Entry>();
+    _sm.addState<NiceMock<s1>>();
+
+    bool enabled = false;
+    int calls = 0;
+    {
+        const auto action = [&calls, count = 0](const e0&) mutable { calls = ++count; };
+        auto guard = [&enabled](const e0&) { return enabled; };
+        _sm.addTransition<s0, e0, s1>(action, guard);
+    }
+
+    _sm.start();
+    _sm.processEvent(e0{});
+    EXPECT_TRUE(_sm.checkStates<s0>());
+    EXPECT_EQ(0, calls);
+
+    enabled = true;
+    _sm.processEvent(e0{});
+    EXPECT_TRUE(_sm.checkStates<s1>());
+    EXPECT_EQ(1, calls);
+}
+
+static bool acceptsPayload(const PayloadEvent& event)
+{
+    return event.payload == "go";
+}
+
+TEST_F(DsmFixture, test_enclosed_transition_accepts_function_object_and_free_function)
+{
+    _sm.addState<NiceMock<s0>, Entry>();
+    _sm.addState<NiceMock<s1>>();
+    auto* source = _sm.getState<s0>();
+    ASSERT_NE(nullptr, source);
+
+    std::string received;
+    EXPECT_CALL(*source, getTransitions()).WillOnce(Invoke([&]() {
+        std::function<void(const PayloadEvent&)> action = [&](const PayloadEvent& event) {
+            received = event.payload;
+        };
+        return TTransitions{source->createTransition<PayloadEvent, s1>(std::move(action),
+                                                                     acceptsPayload)};
+    }));
+    _sm.setup();
+    _sm.start();
+
+    _sm.processEvent(PayloadEvent{"wait"});
+    EXPECT_TRUE(_sm.checkStates<s0>());
+    EXPECT_TRUE(received.empty());
+
+    _sm.processEvent(PayloadEvent{"go"});
+    EXPECT_TRUE(_sm.checkStates<s1>());
+    EXPECT_EQ("go", received);
+}
+
+TEST_F(DsmFixture, test_enclosed_callable_transition_reports_invalid_destination)
+{
+    _sm.addState<NiceMock<s0>, Entry>();
+    auto* source = _sm.getState<s0>();
+    ASSERT_NE(nullptr, source);
+
+    EXPECT_CALL(*source, onError(_)).WillOnce(Invoke([](std::exception_ptr error) {
+        EXPECT_THAT(dsm::what(error), ::testing::HasSubstr("Destination state"));
+    }));
+    EXPECT_CALL(*source, getTransitions()).WillOnce(Invoke([&]() {
+        auto* transition = source->createTransition<e0, s1>([](const e0&) {});
+        EXPECT_EQ(nullptr, transition);
+        return TTransitions{transition};
+    }));
+
+    _sm.setup();
+    _sm.start();
+    _sm.processEvent(e0{});
+    EXPECT_TRUE(_sm.checkStates<s0>());
+}
+
+TEST_F(DsmFixture, test_callable_transition_can_omit_action_or_guard)
+{
+    _sm.addState<NiceMock<s0>, Entry>();
+    _sm.addState<NiceMock<s1>>();
+
+    int calls = 0;
+    bool enabled = false;
+    _sm.addTransition<s0, e0>([&calls](const e0&) { ++calls; });
+    _sm.addTransition<s0, e1, s1>(nullptr, [&enabled](const e1&) { return enabled; });
+
+    _sm.start();
+    _sm.processEvent(e0{});
+    EXPECT_EQ(1, calls);
+    EXPECT_TRUE(_sm.checkStates<s0>());
+
+    _sm.processEvent(e1{});
+    EXPECT_TRUE(_sm.checkStates<s0>());
+    enabled = true;
+    _sm.processEvent(e1{});
+    EXPECT_TRUE(_sm.checkStates<s1>());
+}
+
+TEST_F(DsmFixture, test_callable_action_exception_is_reported_by_source_state)
+{
+    _sm.addState<NiceMock<s0>, Entry>();
+    _sm.addState<NiceMock<s1>>();
+    auto* source = _sm.getState<s0>();
+    ASSERT_NE(nullptr, source);
+
+    EXPECT_CALL(*source, onError(_)).WillOnce(Invoke([](std::exception_ptr error) {
+        EXPECT_EQ("callable action failed", dsm::what(error));
+    }));
+    _sm.addTransition<s0, e0, s1>([](const e0&) {
+        throw std::runtime_error("callable action failed");
+    });
+
+    _sm.start();
+    _sm.processEvent(e0{});
+    EXPECT_TRUE(_sm.checkStates<s0>());
+}
+
+TEST_F(DsmFixture, test_rejected_duplicate_transition_releases_callable_capture)
+{
+    _sm.addState<NiceMock<s0>, Entry>();
+    _sm.addState<NiceMock<s1>>();
+    _sm.addTransition<s0, e0, s1>();
+
+    auto capture = std::make_shared<int>(0);
+    std::weak_ptr<int> lifetime = capture;
+    EXPECT_CALL(_sm, onError(_)).Times(1);
+    _sm.addTransition<s0, e0, s1>([capture](const e0&) { ++*capture; });
+    capture.reset();
+    EXPECT_TRUE(lifetime.expired());
+
+    _sm.start();
+    _sm.processEvent(e0{});
+    EXPECT_TRUE(_sm.checkStates<s1>());
 }
 
 TEST_F(DsmFixture, test_internal_transition_action)

@@ -177,6 +177,21 @@ version.
 
 [C++](examples/transition_guard.cpp) · [PlantUML](resources/transition_guard.puml)
 
+You can also pass copyable lambdas, free functions, or `std::function` objects
+when registering a transition. Both callbacks receive the event by const
+reference. The action returns `void` and the guard returns `bool`.
+
+```cpp
+bool enabled = true;
+sm.addTransition<s0, e1, s1>(
+    [](const e1& event) { std::cout << event.name() << '\n'; },
+    [enabled](const e1& event) { return enabled && event.guard_flag; });
+```
+
+Pass `nullptr` for the action to register a guard-only transition. In an
+enclosed definition, use `createTransition<Event, Destination>(action, guard)`
+inside `getTransitions()`.
+
 ### Internal self transition
 
 ![Event e1 runs onEvent1 within s0](resources/self_transition.png)
