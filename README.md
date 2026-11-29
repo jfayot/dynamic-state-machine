@@ -155,7 +155,9 @@ version.
 
 ![Initial state s0 transitions to s1 on e1](resources/basic.png)
 
-[Flat C++](examples/minimal_flat.cpp) · [Enclosed C++](examples/minimal_enclosed.cpp) · [PlantUML](resources/basic.puml)
+[Flat C++](examples/minimal_flat.cpp) ·
+[Enclosed C++](examples/minimal_enclosed.cpp) ·
+[PlantUML](resources/basic.puml)
 
 ### Entry and exit actions
 
