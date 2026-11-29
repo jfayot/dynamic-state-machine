@@ -958,7 +958,7 @@ namespace dsm
          * @brief   m_transitions
          * @details The state's allowed transitions mapped with their event's type index
          */
-        std::map<std::type_index, details::TransitionBase*> m_transitions = {};
+        std::map<std::type_index, std::unique_ptr<details::TransitionBase>> m_transitions;
 
     public:
         /**
@@ -1082,12 +1082,6 @@ namespace dsm
          */
         void clearImpl()
         {
-            for (auto&[_, transition] : m_transitions)
-            {
-                delete transition;
-                transition = nullptr;
-            }
-
             m_transitions.clear();
 
             for (auto&[_, region] : m_regions)
@@ -1308,15 +1302,12 @@ namespace dsm
             std::unique_ptr<details::TransitionBase> ownedTransition{transition};
             StateBase* srcState = transition->m_srcState;
 
-            // Add the newly created Transition to the transitions container
-            auto res = srcState->m_transitions.insert({ transition->m_index, transition });
+            auto res = srcState->m_transitions.try_emplace(transition->m_index, std::move(ownedTransition));
 
-            if (false == res.second)
+            if (!res.second)
             {
                 throw details::SmError() << "Trying to insert an already existing transition";
             }
-
-            ownedTransition.release();
         }
 
         /**
@@ -1569,7 +1560,7 @@ namespace dsm
             if (it != m_transitions.end())
             {
                 // Invoke the corresponding callback and break recursive chain if successful
-                if (true == evt.apply(it->second)) return true;
+                if (true == evt.apply(it->second.get())) return true;
             }
 
             bool result{ false };
@@ -1775,9 +1766,9 @@ namespace dsm
                 }
             };
 
-            auto* transition = new details::Transition<EventType>{std::move(callback)};
+            auto transition = std::make_unique<details::Transition<EventType>>(std::move(callback));
             transition->m_srcState = srcState;
-            return transition;
+            return transition.release();
         }
 
         template <typename SrcState, typename EventType, typename StateType, TAction<StateType, EventType> action, TGuard<StateType, EventType> guard, typename DstState>

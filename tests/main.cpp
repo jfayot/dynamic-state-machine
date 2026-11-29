@@ -649,6 +649,27 @@ TEST_F(DsmFixture, test_enclosed_transition_accepts_function_object_and_free_fun
     EXPECT_EQ("go", received);
 }
 
+TEST_F(DsmFixture, test_enclosed_callable_transition_reports_invalid_destination)
+{
+    _sm.addState<NiceMock<s0>, Entry>();
+    auto* source = _sm.getState<s0>();
+    ASSERT_NE(nullptr, source);
+
+    EXPECT_CALL(*source, onError(_)).WillOnce(Invoke([](std::exception_ptr error) {
+        EXPECT_THAT(dsm::what(error), ::testing::HasSubstr("Destination state"));
+    }));
+    EXPECT_CALL(*source, getTransitions()).WillOnce(Invoke([&]() {
+        auto* transition = source->createTransition<e0, s1>([](const e0&) {});
+        EXPECT_EQ(nullptr, transition);
+        return TTransitions{transition};
+    }));
+
+    _sm.setup();
+    _sm.start();
+    _sm.processEvent(e0{});
+    EXPECT_TRUE(_sm.checkStates<s0>());
+}
+
 TEST_F(DsmFixture, test_callable_transition_can_omit_action_or_guard)
 {
     _sm.addState<NiceMock<s0>, Entry>();
