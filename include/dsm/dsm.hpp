@@ -7,6 +7,8 @@
 #include <sstream>
 #include <ostream>
 #include <functional>
+#include <memory>
+#include <cstddef>
 #include <typeindex>
 #include <map>
 #include <queue>
@@ -355,9 +357,9 @@ namespace dsm
              */
             TCallbackFunc m_cb;
 
-            explicit Transition(const TCallbackFunc& cb)
+            explicit Transition(TCallbackFunc cb)
                 : TransitionBase{ Index<EventType>() }
-                , m_cb{ cb }
+                , m_cb{ std::move(cb) }
             {
                 static_assert(details::is_event_v<EventType>, "EventType must inherit from Event");
             }
@@ -1299,12 +1301,11 @@ namespace dsm
         /**
          * @brief       addTransition
          * @param[in]   transition: transition to add
-         * @details     Adds the provided transition to its source state
+         * @details     Takes ownership and adds the transition to its source state.
          */
         void addTransition(details::TransitionBase* transition)
         {
-            // transition cannot be null by design
-            // source state cannot be null by design
+            std::unique_ptr<details::TransitionBase> ownedTransition{transition};
             StateBase* srcState = transition->m_srcState;
 
             // Add the newly created Transition to the transitions container
@@ -1314,6 +1315,8 @@ namespace dsm
             {
                 throw details::SmError() << "Trying to insert an already existing transition";
             }
+
+            ownedTransition.release();
         }
 
         /**
@@ -1362,9 +1365,6 @@ namespace dsm
                 }
                 catch (...)
                 {
-                    delete transition;
-                    transition = nullptr;
-
                     // State's error job
                     onError(std::current_exception());
                 }
@@ -1717,15 +1717,8 @@ namespace dsm
             return child;
         }
 
-        /**
-         * @brief       createTransitionImpl
-         * param[in]    guard: function object that may be used to discard the execution of the transition
-         * param[in]    action: function object that is called prior to the transition
-         * @details     Creates a function object that wraps the guard, the action and the transition
-         * @return      Pointer to the created transition
-         */
-        template <typename SrcState, typename EventType, typename StateType, TAction<StateType, EventType> action, TGuard<StateType, EventType> guard, typename DstState>
-        details::TransitionBase* createTransitionImpl()
+        template <typename SrcState, typename EventType, typename DstState, typename BindCallbacks>
+        details::TransitionBase* createTransitionImpl(BindCallbacks bindCallbacks)
         {
             static_assert(details::is_state_v<DstState>, "DstState must inherit from State");
             static_assert(details::is_state_v<SrcState>, "SrcState must inherit from State");
@@ -1750,73 +1743,87 @@ namespace dsm
                 throw details::SmError() << ErrorMessage<SrcState, EventType, DstState>() << "Destination state '" << details::Name<DstState>() << "' not found";
             }
 
-            // Retrieve and check the state where the action and guard shall take place
-            auto actionState = topSm()->template getDescendantImpl<StateType>();
-            if (nullptr == actionState)
-            {
-                throw details::SmError() << ErrorMessage<SrcState, EventType, DstState>() << "Action state '" << details::Name<StateType>() << "' not found";
-            }
-
-            // Check that the action state is a parent of source state, or source state itself
-            if (false == actionState->contains(srcState))
-            {
-                throw details::SmError() << ErrorMessage<SrcState, EventType, DstState>() << "Action state '" << details::Name<StateType>() << "' is not an ancestor of source state '" << details::Name<SrcState>() << "' nor source state itself";
-            }
-
-            details::Transition<EventType>* transition{ nullptr };
-
-            if constexpr (false == details::is_same_state_v<SrcState, DstState>)
-            {
-                auto transitionData = dstState->getTransitionData(srcState, dstState);
-                if (std::nullopt == transitionData)
+            auto runCallbacks = bindCallbacks(srcState);
+            auto changeState = [&]() {
+                if constexpr (details::is_same_state_v<SrcState, DstState>)
                 {
-                    throw details::SmError() << ErrorMessage<SrcState, EventType, DstState>() << "Transition impossible. Either crossing regions or source and destination are nested";
+                    return [](const EventType&) { return true; };
+                }
+                else
+                {
+                    auto data = dstState->getTransitionData(srcState, dstState);
+                    if (!data)
+                    {
+                        throw details::SmError() << ErrorMessage<SrcState, EventType, DstState>() << "Transition impossible. Either crossing regions or source and destination are nested";
+                    }
+
+                    return [topSm = m_topSm, data = *data](const EventType& evt) {
+                        return topSm->transitImpl(&evt, data, false);
+                    };
+                }
+            }();
+
+            auto callback = [srcState, runCallbacks = std::move(runCallbacks), changeState](const EventType& evt) {
+                try
+                {
+                    return runCallbacks(evt) && changeState(evt);
+                }
+                catch (...)
+                {
+                    srcState->onError(std::current_exception());
+                    return false;
+                }
+            };
+
+            auto* transition = new details::Transition<EventType>{std::move(callback)};
+            transition->m_srcState = srcState;
+            return transition;
+        }
+
+        template <typename SrcState, typename EventType, typename StateType, TAction<StateType, EventType> action, TGuard<StateType, EventType> guard, typename DstState>
+        details::TransitionBase* createTransitionImpl()
+        {
+            return createTransitionImpl<SrcState, EventType, DstState>([this](const StateBase* srcState) {
+                auto* actionState = topSm()->template getDescendantImpl<StateType>();
+                if (actionState == nullptr)
+                {
+                    throw details::SmError() << ErrorMessage<SrcState, EventType, DstState>() << "Action state '" << details::Name<StateType>() << "' not found";
                 }
 
-                auto cb = [topSm = m_topSm, data = transitionData.value(), actionState, actionMember = action, guardMember = guard](const EventType& evt)
+                if (!actionState->contains(srcState))
                 {
-                    try
-                    {
-                        if (guardMember != nullptr && false == std::invoke(guardMember, actionState, evt)) return false;
-                        if (actionMember != nullptr) std::invoke(actionMember, actionState, evt);
+                    throw details::SmError() << ErrorMessage<SrcState, EventType, DstState>() << "Action state '" << details::Name<StateType>() << "' is not an ancestor of source state '" << details::Name<SrcState>() << "' nor source state itself";
+                }
 
-                        return topSm->transitImpl(&evt, data, false);
-                    }
-                    catch (...)
+                return [actionState](const EventType& evt) {
+                    if constexpr (guard != nullptr)
                     {
-                        // Transitions's error job
-                        data.src->onError(std::current_exception());
-                        return false;
+                        if (!std::invoke(guard, actionState, evt)) return false;
                     }
+                    if constexpr (action != nullptr) std::invoke(action, actionState, evt);
+                    return true;
                 };
+            });
+        }
 
-                transition = new details::Transition<EventType>{ cb };
-            }
-            else
+        template <typename SrcState, typename EventType, typename DstState, typename Action, typename Guard>
+        details::TransitionBase* createCallableTransition(Action&& action, Guard&& guard)
+        {
+            using ActionType = std::decay_t<Action>;
+            if constexpr (!std::is_same_v<ActionType, std::nullptr_t>)
             {
-                auto cb = [srcState, actionState, actionMember = action, guardMember = guard](const EventType& evt)
-                {
-                    try
-                    {
-                        if (guardMember != nullptr && false == std::invoke(guardMember, actionState, evt)) return false;
-                        if (actionMember != nullptr) std::invoke(actionMember, actionState, evt);
-
-                        return true;
-                    }
-                    catch (...)
-                    {
-                        // Transitions's error job
-                        srcState->onError(std::current_exception());
-                        return false;
-                    }
-                };
-
-                transition = new details::Transition<EventType>{ cb };
+                static_assert(std::is_same_v<std::invoke_result_t<ActionType&, const EventType&>, void>,
+                              "Action must return void. Pass a guard as the second argument.");
             }
 
-            transition->m_srcState = srcState;
-
-            return transition;
+            return createTransitionImpl<SrcState, EventType, DstState>([&](const StateBase*) {
+                return [action = std::function<void(const EventType&)>{std::forward<Action>(action)},
+                        guard = std::function<bool(const EventType&)>{std::forward<Guard>(guard)}](const EventType& evt) {
+                    if (guard && !guard(evt)) return false;
+                    if (action) action(evt);
+                    return true;
+                };
+            });
         }
 
         /**
@@ -2049,6 +2056,26 @@ namespace dsm
             }
 
             return nullptr;
+        }
+
+        /**
+         * @brief   Creates a transition with copyable callables that receive const EventType&.
+         * @details Pass nullptr for an omitted action or guard. Omit DstState for an internal transition.
+         */
+        template <typename EventType, typename DstState = DerivedType,
+                  typename Action, typename Guard = std::nullptr_t>
+        details::TransitionBase* createTransition(Action&& action, Guard&& guard = nullptr)
+        {
+            try
+            {
+                return createCallableTransition<DerivedType, EventType, DstState>(
+                    std::forward<Action>(action), std::forward<Guard>(guard));
+            }
+            catch (...)
+            {
+                onError(std::current_exception());
+                return nullptr;
+            }
         }
 
         /**
@@ -2758,6 +2785,28 @@ namespace dsm
             else
             {
                 LOG_ERROR_DSM("Failed to reset history on state '" << state->name() << "' and region " << RegionIndex << ". Region not found");
+            }
+        }
+
+        /**
+         * @brief   Adds a transition with copyable callables that receive const EventType&.
+         * @details Pass nullptr for an omitted action or guard. Omit DstState for an internal transition.
+         */
+        template <typename SrcState, typename EventType, typename DstState = SrcState,
+                  typename Action, typename Guard = std::nullptr_t>
+        void addTransition(Action&& action, Guard&& guard = nullptr)
+        {
+            if (this->started()) return;
+
+            try
+            {
+                auto* transition = this->template createCallableTransition<SrcState, EventType, DstState>(
+                    std::forward<Action>(action), std::forward<Guard>(guard));
+                StateBase::addTransition(transition);
+            }
+            catch (...)
+            {
+                derived().onError(std::current_exception());
             }
         }
 
