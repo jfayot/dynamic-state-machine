@@ -3,6 +3,7 @@
 
 #include <iostream>
 #include <string>
+#include <type_traits>
 
 #define cstr(str) u8##str
 
@@ -17,7 +18,7 @@ namespace Log
         eFatal
     };
 
-    const char* LevelToStr(LogLevel level)
+    inline const char* LevelToStr(LogLevel level)
     {
         switch (level)
         {

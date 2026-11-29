@@ -237,7 +237,7 @@ namespace dsm
 
         // Helpers
 
-        std::string demangle(const char* name)
+        inline std::string demangle(const char* name)
         {
             std::string res;
 
