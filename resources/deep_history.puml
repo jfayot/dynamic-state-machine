@@ -4,13 +4,13 @@ hide empty description
 s0 -right-> s1[H*] : e0
 s1 -left-> s0 : e1
 state s1 {
+  state s3 {
+    [*] -right-> s4
+    s4 -right-> s5 : e4
+    s5 -left-> s4 : e5
+  }
   [*] -right-> s2
   s2 -right-> s3 : e2
   s3 -left-> s2 : e3
-}
-state s3 {
-  [*] -right-> s4
-  s4 -right-> s5: e4
-  s5 -left-> s4: e5
 }
 @enduml
