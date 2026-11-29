@@ -5,7 +5,6 @@
 using ::testing::_;
 using ::testing::NiceMock;
 using ::testing::Return;
-using ::testing::Invoke;
 using ::testing::InvokeWithoutArgs;
 
 #include <sstream>
@@ -215,7 +214,7 @@ TEST_F(DsmFixture, test_add_existing_state)
 
     _sm.addState<NiceMock<s0>>();
 
-    ON_CALL(_sm, getStates).WillByDefault(Invoke([&](){ return TStates{ _sm.createState<NiceMock<s0>>() }; }));
+    ON_CALL(_sm, getStates).WillByDefault([&](){ return TStates{ _sm.createState<NiceMock<s0>>() }; });
     _sm.setup();
 }
 
@@ -229,7 +228,7 @@ TEST_F(DsmFixture, test_add_existing_state_in_ancestor)
 
     s1* _s1 = _sm.getState<s1>();
     EXPECT_CALL(*_s1, onError(_)).Times(1);
-    ON_CALL(*_s1, getStates()).WillByDefault(Invoke([&](){ return TStates{ _s1->createState<NiceMock<s0>>() }; }));
+    ON_CALL(*_s1, getStates()).WillByDefault([&](){ return TStates{ _s1->createState<NiceMock<s0>>() }; });
     _sm.setup();
 }
 
@@ -241,7 +240,7 @@ TEST_F(DsmFixture, test_add_existing_state_in_descendant)
 
     _sm.addState<NiceMock<s1>>();
 
-    ON_CALL(_sm, getStates()).WillByDefault(Invoke([&](){ return TStates{ _sm.createState<NiceMock<s1>>() }; }));
+    ON_CALL(_sm, getStates()).WillByDefault([&](){ return TStates{ _sm.createState<NiceMock<s1>>() }; });
     _sm.setup();
 }
 
@@ -253,7 +252,7 @@ TEST_F(DsmFixture, test_add_second_entry_state)
     _sm.addState<s1, Entry>();
     ASSERT_EQ(nullptr, (_sm.getState<s1>()));
 
-    ON_CALL(_sm, getStates()).WillByDefault(Invoke([&](){ return TStates{ _sm.createState<s1, Entry>() }; }));
+    ON_CALL(_sm, getStates()).WillByDefault([&](){ return TStates{ _sm.createState<s1, Entry>() }; });
     _sm.setup();
     ASSERT_EQ(nullptr, (_sm.getState<s1>()));
 }
@@ -269,7 +268,7 @@ TEST_F(DsmFixture, test_add_existing_transition)
 
     s0* _s0 = _sm.getState<s0>();
     EXPECT_CALL(*_s0, onError(_)).Times(1);
-    ON_CALL(*_s0, getTransitions()).WillByDefault(Invoke([&](){ return TTransitions{ _s0->createTransition<e0, s1>() }; }));
+    ON_CALL(*_s0, getTransitions()).WillByDefault([&](){ return TTransitions{ _s0->createTransition<e0, s1>() }; });
     _sm.setup();
 }
 
@@ -286,7 +285,7 @@ TEST_F(DsmFixture, test_add_existing_transition_in_sibling)
 
     s2* _s2 = _sm.getState<s2>();
     EXPECT_CALL(*_s2, onError(_)).Times(0);
-    ON_CALL(*_s2, getTransitions()).WillByDefault(Invoke([&](){ return TTransitions{ _s2->createTransition<e2, s3>() }; }));
+    ON_CALL(*_s2, getTransitions()).WillByDefault([&](){ return TTransitions{ _s2->createTransition<e2, s3>() }; });
     _sm.setup();
 }
 
@@ -303,7 +302,7 @@ TEST_F(DsmFixture, test_add_existing_transition_in_ancestor)
 
     s3* _s3 = _sm.getState<s3>();
     EXPECT_CALL(*_s3, onError(_)).Times(0);
-    ON_CALL(*_s3, getTransitions()).WillByDefault(Invoke([&](){ return TTransitions{ _s3->createTransition<e0, s2>() }; }));
+    ON_CALL(*_s3, getTransitions()).WillByDefault([&](){ return TTransitions{ _s3->createTransition<e0, s2>() }; });
     _sm.setup();
 }
 
@@ -320,7 +319,7 @@ TEST_F(DsmFixture, test_add_existing_transition_in_descendant)
 
     s1* _s1 = _sm.getState<s1>();
     EXPECT_CALL(*_s1, onError(_)).Times(0);
-    ON_CALL(*_s1, getTransitions()).WillByDefault(Invoke([&](){ return TTransitions{ _s1->createTransition<e0, s0>() }; }));
+    ON_CALL(*_s1, getTransitions()).WillByDefault([&](){ return TTransitions{ _s1->createTransition<e0, s0>() }; });
     _sm.setup();
 }
 
@@ -339,7 +338,7 @@ TEST_F(DsmFixture, test_add_existing_transition_in_orthogonal_region)
 
     s4* _s4 = _sm.getState<s4>();
     EXPECT_CALL(*_s4, onError(_)).Times(0);
-    ON_CALL(*_s4, getTransitions()).WillByDefault(Invoke([&](){ return TTransitions{ _s4->createTransition<e0, s5>() }; }));
+    ON_CALL(*_s4, getTransitions()).WillByDefault([&](){ return TTransitions{ _s4->createTransition<e0, s5>() }; });
     _sm.setup();
 }
 
@@ -353,7 +352,7 @@ TEST_F(DsmFixture, test_add_transition_crossing_region)
 
     s0* _s0 = _sm.getState<s0>();
     EXPECT_CALL(*_s0, onError(_)).Times(1);
-    ON_CALL(*_s0, getTransitions()).WillByDefault(Invoke([&](){ return TTransitions{ _s0->createTransition<e0, s1>() }; }));
+    ON_CALL(*_s0, getTransitions()).WillByDefault([&](){ return TTransitions{ _s0->createTransition<e0, s1>() }; });
     _sm.setup();
 }
 
@@ -367,7 +366,7 @@ TEST_F(DsmFixture, test_add_transition_to_parent)
 
     s1* _s1 = _sm.getState<s1>();
     EXPECT_CALL(*_s1, onError(_)).Times(1);
-    ON_CALL(*_s1, getTransitions()).WillByDefault(Invoke([&](){ return TTransitions{ _s1->createTransition<e0, s0>() }; }));
+    ON_CALL(*_s1, getTransitions()).WillByDefault([&](){ return TTransitions{ _s1->createTransition<e0, s0>() }; });
     _sm.setup();
 }
 
@@ -381,7 +380,7 @@ TEST_F(DsmFixture, test_add_transition_to_child)
 
     s0* _s0 = _sm.getState<s0>();
     EXPECT_CALL(*_s0, onError(_)).Times(1);
-    ON_CALL(*_s0, getTransitions()).WillByDefault(Invoke([&](){ return TTransitions{ _s0->createTransition<e0, s1>() }; }));
+    ON_CALL(*_s0, getTransitions()).WillByDefault([&](){ return TTransitions{ _s0->createTransition<e0, s1>() }; });
     _sm.setup();
 }
 
@@ -630,13 +629,13 @@ TEST_F(DsmFixture, test_enclosed_transition_accepts_function_object_and_free_fun
     ASSERT_NE(nullptr, source);
 
     std::string received;
-    EXPECT_CALL(*source, getTransitions()).WillOnce(Invoke([&]() {
+    EXPECT_CALL(*source, getTransitions()).WillOnce([&]() {
         std::function<void(const PayloadEvent&)> action = [&](const PayloadEvent& event) {
             received = event.payload;
         };
         return TTransitions{source->createTransition<PayloadEvent, s1>(std::move(action),
                                                                      acceptsPayload)};
-    }));
+    });
     _sm.setup();
     _sm.start();
 
@@ -655,14 +654,14 @@ TEST_F(DsmFixture, test_enclosed_callable_transition_reports_invalid_destination
     auto* source = _sm.getState<s0>();
     ASSERT_NE(nullptr, source);
 
-    EXPECT_CALL(*source, onError(_)).WillOnce(Invoke([](std::exception_ptr error) {
+    EXPECT_CALL(*source, onError(_)).WillOnce([](std::exception_ptr error) {
         EXPECT_THAT(dsm::what(error), ::testing::HasSubstr("Destination state"));
-    }));
-    EXPECT_CALL(*source, getTransitions()).WillOnce(Invoke([&]() {
+    });
+    EXPECT_CALL(*source, getTransitions()).WillOnce([&]() {
         auto* transition = source->createTransition<e0, s1>([](const e0&) {});
         EXPECT_EQ(nullptr, transition);
         return TTransitions{transition};
-    }));
+    });
 
     _sm.setup();
     _sm.start();
@@ -699,9 +698,9 @@ TEST_F(DsmFixture, test_callable_action_exception_is_reported_by_source_state)
     auto* source = _sm.getState<s0>();
     ASSERT_NE(nullptr, source);
 
-    EXPECT_CALL(*source, onError(_)).WillOnce(Invoke([](std::exception_ptr error) {
+    EXPECT_CALL(*source, onError(_)).WillOnce([](std::exception_ptr error) {
         EXPECT_EQ("callable action failed", dsm::what(error));
-    }));
+    });
     _sm.addTransition<s0, e0, s1>([](const e0&) {
         throw std::runtime_error("callable action failed");
     });
@@ -786,7 +785,7 @@ TEST_F(DsmFixture, test_action_with_transit)
     _sm.addTransition<s0, e0, s0, &s0::onEvent0>();
 
     s0* _s0 = _sm.getState<s0>();
-    ON_CALL(*_s0, onEvent0(_)).WillByDefault(Invoke([&] () { _s0->transit<s1>(); }));
+    ON_CALL(*_s0, onEvent0(_)).WillByDefault([&] () { _s0->transit<s1>(); });
 
     _sm.start();
     _sm.processEvent(e0{});
@@ -801,7 +800,7 @@ TEST_F(DsmFixture, test_transit_outside_process)
     _sm.addTransition<s0, e0, s0, &s0::onEvent0>();
 
     s0* _s0 = _sm.getState<s0>();
-    ON_CALL(*_s0, onEvent0(_)).WillByDefault(Invoke([&] () { _s0->transit<s1>(); }));
+    ON_CALL(*_s0, onEvent0(_)).WillByDefault([&] () { _s0->transit<s1>(); });
 
     _sm.start();
     _s0->transit<s1>();
@@ -821,9 +820,9 @@ TEST_F(DsmFixture, test_post_event_on_entry)
 
     bool event1Reached = false;
 
-    ON_CALL(*_s0, onEvent0(_)).WillByDefault(Invoke([&] () { _s0->transit<s1>(); }));
-    ON_CALL(*_s1, onEntry()).WillByDefault(Invoke([&] () { _s1->postEvent(e1{}); }));
-    ON_CALL(*_s1, onEvent1(_)).WillByDefault(Invoke([&] () { event1Reached = true; }));
+    ON_CALL(*_s0, onEvent0(_)).WillByDefault([&] () { _s0->transit<s1>(); });
+    ON_CALL(*_s1, onEntry()).WillByDefault([&] () { _s1->postEvent(e1{}); });
+    ON_CALL(*_s1, onEvent1(_)).WillByDefault([&] () { event1Reached = true; });
 
     _sm.start();
     _sm.processEvent(e0{});
@@ -837,7 +836,7 @@ TEST_F(DsmFixture, test_error_on_entry)
     _sm.addState<NiceMock<s0>, Entry>();
 
     s0* _s0 = _sm.getState<s0>();
-    ON_CALL(*_s0, onEntry()).WillByDefault(Invoke([&]() { throw "exception on entry"; }));
+    ON_CALL(*_s0, onEntry()).WillByDefault([&]() { throw "exception on entry"; });
     EXPECT_CALL(*_s0, onError(_)).Times(1);
 
     _sm.start();
@@ -852,7 +851,7 @@ TEST_F(DsmFixture, test_error_on_exit)
     _sm.addTransition<s0, e0, s1>();
 
     s0* _s0 = _sm.getState<s0>();
-    ON_CALL(*_s0, onExit()).WillByDefault(Invoke([&]() { throw "exception on exit"; }));
+    ON_CALL(*_s0, onExit()).WillByDefault([&]() { throw "exception on exit"; });
     EXPECT_CALL(*_s0, onError(_)).Times(1);
 
     _sm.start();
@@ -868,7 +867,7 @@ TEST_F(DsmFixture, test_error_on_action)
     _sm.addTransition<s0, e0, s0, &s0::onEvent0, s1>();
 
     s0* _s0 = _sm.getState<s0>();
-    ON_CALL(*_s0, onEvent0(_)).WillByDefault(Invoke([&]() { throw "exception on action"; }));
+    ON_CALL(*_s0, onEvent0(_)).WillByDefault([&]() { throw "exception on action"; });
     EXPECT_CALL(*_s0, onError(_)).Times(1);
 
     _sm.start();
@@ -885,11 +884,11 @@ TEST_F(DsmFixture, test_default_error_handling)
     _sm.addTransition<s6, e2, s6, &s6::onEvent2>();
 
     s6* _s6 = _sm.getState<s6>();
-    ON_CALL(*_s6, onEntry()).WillByDefault(Invoke([&]() { throw "exception on entry"; }));
-    ON_CALL(*_s6, onExit()).WillByDefault(Invoke([&]() { throw std::string("exception on exit"); }));
-    ON_CALL(*_s6, onEvent0(_)).WillByDefault(Invoke([&]() { throw std::logic_error("exception on action"); }));
-    ON_CALL(*_s6, guard(_)).WillByDefault(Invoke([&]() -> bool { throw details::SmError() << "exception on guard"; }));
-    ON_CALL(*_s6, onEvent2(_)).WillByDefault(Invoke([&]() { throw unknown_error(); }));
+    ON_CALL(*_s6, onEntry()).WillByDefault([&]() { throw "exception on entry"; });
+    ON_CALL(*_s6, onExit()).WillByDefault([&]() { throw std::string("exception on exit"); });
+    ON_CALL(*_s6, onEvent0(_)).WillByDefault([&]() { throw std::logic_error("exception on action"); });
+    ON_CALL(*_s6, guard(_)).WillByDefault([&]() -> bool { throw details::SmError() << "exception on guard"; });
+    ON_CALL(*_s6, onEvent2(_)).WillByDefault([&]() { throw unknown_error(); });
 
     _sm.start();
     _sm.processEvent(e0{});
@@ -904,10 +903,10 @@ TEST_F(DsmFixture, test_store)
     _sm.addTransition<s0, e0, s0, &s0::onEvent0>();
 
     s0* _s0 = _sm.getState<s0>();
-    ON_CALL(*_s0, onEvent0(_)).WillByDefault(Invoke([&]() {
+    ON_CALL(*_s0, onEvent0(_)).WillByDefault([&]() {
         ASSERT_EQ("initial", _s0->store()->data);
         _s0->store()->data = "changed";
-    }));
+    });
 
     _sm.store()->data = "initial";
     _sm.start();
@@ -1000,35 +999,35 @@ TEST_F(DsmFixture, test_triggering_event)
     s1* _s1 = _sm.getState<s1>();
     s2* _s2 = _sm.getState<s2>();
 
-    ON_CALL(*_s0, onEntry()).WillByDefault(Invoke([&]() {
+    ON_CALL(*_s0, onEntry()).WillByDefault([&]() {
         ASSERT_TRUE(nullptr == _s0->trigEvent<e0>());
         ASSERT_TRUE(nullptr == _s0->trigEvent<e1>());
-    }));
+    });
 
-    ON_CALL(*_s1, onEntry()).WillByDefault(Invoke([&]() {
+    ON_CALL(*_s1, onEntry()).WillByDefault([&]() {
         ASSERT_TRUE(&_e0 == _s1->trigEvent<e0>());
         ASSERT_TRUE(nullptr == _s1->trigEvent<e1>());
-    }));
+    });
 
-    ON_CALL(*_s2, onEntry()).WillByDefault(Invoke([&]() {
+    ON_CALL(*_s2, onEntry()).WillByDefault([&]() {
         ASSERT_TRUE(nullptr == _s2->trigEvent<e0>());
         ASSERT_TRUE(&_e1 == _s2->trigEvent<e1>());
-    }));
+    });
 
-    ON_CALL(*_s0, onExit()).WillByDefault(Invoke([&]() {
+    ON_CALL(*_s0, onExit()).WillByDefault([&]() {
         ASSERT_TRUE(&_e0 == _s0->trigEvent<e0>());
         ASSERT_TRUE(nullptr == _s0->trigEvent<e1>());
-    }));
+    });
 
-    ON_CALL(*_s1, onExit()).WillByDefault(Invoke([&]() {
+    ON_CALL(*_s1, onExit()).WillByDefault([&]() {
         ASSERT_TRUE(nullptr == _s1->trigEvent<e0>());
         ASSERT_TRUE(&_e1 == _s1->trigEvent<e1>());
-    }));
+    });
 
-    ON_CALL(*_s2, onExit()).WillByDefault(Invoke([&]() {
+    ON_CALL(*_s2, onExit()).WillByDefault([&]() {
         ASSERT_TRUE(nullptr == _s2->trigEvent<e0>());
         ASSERT_TRUE(nullptr == _s2->trigEvent<e1>());
-    }));
+    });
 
     _sm.start();
     _sm.processEvent(_e0);
@@ -1168,7 +1167,7 @@ TEST_F(DsmFixture, test_post_event)
     _sm.addTransition<s0, e1, s1>();
 
     s0* _s0 = _sm.getState<s0>();
-    ON_CALL(*_s0, onEvent0(_)).WillByDefault(Invoke([&]() { return _s0->postEvent(e1{}); }));
+    ON_CALL(*_s0, onEvent0(_)).WillByDefault([&]() { return _s0->postEvent(e1{}); });
 
     _sm.start();
     _sm.processEvent(e0{});
@@ -1186,10 +1185,10 @@ TEST_F(DsmFixture, test_posted_events_are_processed_in_order)
     _sm.addTransition<s1, e2, s2>();
     auto* initial = _sm.getState<s0>();
     ASSERT_NE(nullptr, initial);
-    EXPECT_CALL(*initial, onEvent0(_)).WillOnce(Invoke([&]() {
+    EXPECT_CALL(*initial, onEvent0(_)).WillOnce([&]() {
         initial->postEvent(e1{});
         initial->postEvent(e2{});
-    }));
+    });
 
     _sm.start();
     _sm.processEvent(e0{});
@@ -1219,27 +1218,27 @@ TEST_F(DsmFixture, test_post_event_forwards_only_queued_payloads)
 
     PayloadEvent immediate{"immediate"};
     PayloadEvent lvalue{"lvalue"};
-    EXPECT_CALL(*state, onEvent0(_)).WillOnce(Invoke([&]() {
+    EXPECT_CALL(*state, onEvent0(_)).WillOnce([&]() {
         PayloadEvent temporary{"queued"};
         Event<PayloadEvent>& base = temporary;
         _sm.postEvent(std::move(base));
         _sm.postEvent<PayloadEvent>(lvalue);
-    }));
+    });
     {
         ::testing::InSequence order;
-        EXPECT_CALL(*state, onPayload(_)).WillOnce(Invoke([&](const PayloadEvent& event) {
+        EXPECT_CALL(*state, onPayload(_)).WillOnce([&](const PayloadEvent& event) {
             EXPECT_EQ(&immediate, &event);
-        }));
-        EXPECT_CALL(*state, onPayload(_)).WillOnce(Invoke([](const PayloadEvent& event) {
+        });
+        EXPECT_CALL(*state, onPayload(_)).WillOnce([](const PayloadEvent& event) {
             EXPECT_EQ("queued", event.payload);
             EXPECT_EQ(0, event.copies);
             EXPECT_EQ(1, event.moves);
-        }));
-        EXPECT_CALL(*state, onPayload(_)).WillOnce(Invoke([](const PayloadEvent& event) {
+        });
+        EXPECT_CALL(*state, onPayload(_)).WillOnce([](const PayloadEvent& event) {
             EXPECT_EQ("lvalue", event.payload);
             EXPECT_EQ(1, event.copies);
             EXPECT_EQ(0, event.moves);
-        }));
+        });
     }
 
     _sm.start();
@@ -1260,16 +1259,16 @@ TEST_F(DsmFixture, test_defer_event_forwards_unhandled_payloads)
 
     {
         ::testing::InSequence order;
-        EXPECT_CALL(*state, onPayload(_)).WillOnce(Invoke([](const PayloadEvent& event) {
+        EXPECT_CALL(*state, onPayload(_)).WillOnce([](const PayloadEvent& event) {
             EXPECT_EQ("movable", event.payload);
             EXPECT_EQ(0, event.copies);
             EXPECT_EQ(1, event.moves);
-        }));
-        EXPECT_CALL(*state, onPayload(_)).Times(2).WillRepeatedly(Invoke([](const PayloadEvent& event) {
+        });
+        EXPECT_CALL(*state, onPayload(_)).Times(2).WillRepeatedly([](const PayloadEvent& event) {
             EXPECT_EQ("const", event.payload);
             EXPECT_EQ(1, event.copies);
             EXPECT_EQ(0, event.moves);
-        }));
+        });
     }
 
     EXPECT_CALL(*state, onEvent0(_)).Times(1);
@@ -1316,7 +1315,7 @@ TEST_F(DsmFixture, test_defer_event)
 
     bool onEvent1Called = false;
     s1* _s1 = _sm.getState<s1>();
-    ON_CALL(*_s1, onEvent1(_)).WillByDefault(Invoke([&]() { onEvent1Called = true; }));
+    ON_CALL(*_s1, onEvent1(_)).WillByDefault([&]() { onEvent1Called = true; });
 
     _sm.start();
     _sm.deferEvent(e1{});
@@ -1339,13 +1338,13 @@ TEST_F(DsmFixture, test_deferred_event_from_action_retries_until_guard_passes)
 
     bool allowEvent = false;
     int handled = 0;
-    EXPECT_CALL(*initial, onEvent2(_)).WillOnce(Invoke([&]() {
+    EXPECT_CALL(*initial, onEvent2(_)).WillOnce([&]() {
         initial->deferEvent(e1{});
-    }));
-    EXPECT_CALL(*initial, guard(_)).Times(2).WillRepeatedly(Invoke([&]() {
+    });
+    EXPECT_CALL(*initial, guard(_)).Times(2).WillRepeatedly([&]() {
         return allowEvent;
-    }));
-    EXPECT_CALL(*initial, onEvent1(_)).WillOnce(Invoke([&]() { ++handled; }));
+    });
+    EXPECT_CALL(*initial, onEvent1(_)).WillOnce([&]() { ++handled; });
 
     _sm.start();
     _sm.processEvent(e2{});
@@ -1378,9 +1377,9 @@ TEST_F(DsmFixture, test_enclosed_setup_registers_nested_states_and_transitions)
         }
     };
 
-    EXPECT_CALL(_sm, getStates()).WillOnce(Invoke([&]() {
+    EXPECT_CALL(_sm, getStates()).WillOnce([&]() {
         return TStates{_sm.createState<Composite, 1, Entry>()};
-    }));
+    });
 
     _sm.setup();
     _sm.start();
@@ -1434,10 +1433,10 @@ TEST_F(DsmFixture, test_completion_discards_events_left_in_queue)
 
     auto* initial = _sm.getState<s0>();
     ASSERT_NE(nullptr, initial);
-    EXPECT_CALL(*initial, onEvent0(_)).WillOnce(Invoke([&]() {
+    EXPECT_CALL(*initial, onEvent0(_)).WillOnce([&]() {
         initial->postEvent(e2{});
         initial->postEvent(e1{});
-    }));
+    });
     EXPECT_CALL(_sm, onEvent1(_)).Times(0);
 
     _sm.start();
@@ -1462,10 +1461,10 @@ TEST_F(DsmFixture, test_queued_transition_to_final_exits_current_state)
     auto* intermediate = _sm.getState<s1>();
     ASSERT_NE(nullptr, initial);
     ASSERT_NE(nullptr, intermediate);
-    EXPECT_CALL(*initial, onEvent0(_)).WillOnce(Invoke([&]() {
+    EXPECT_CALL(*initial, onEvent0(_)).WillOnce([&]() {
         _sm.transit<s1>();
         _sm.transit<Done>();
-    }));
+    });
     EXPECT_CALL(*intermediate, onEntry()).Times(1);
     EXPECT_CALL(*intermediate, onExit()).Times(1);
 
@@ -1545,12 +1544,12 @@ TEST_F(DsmFixture, test_final_state_rejects_children_and_outgoing_transitions)
     _sm.addState<Done, Entry>();
     _sm.addState<NiceMock<s0>>();
     EXPECT_CALL(_sm, onError(_))
-        .WillOnce(Invoke([](std::exception_ptr error) {
+        .WillOnce([](std::exception_ptr error) {
             EXPECT_THAT(dsm::what(error), ::testing::HasSubstr("Cannot add a child state to final state"));
-        }))
-        .WillOnce(Invoke([](std::exception_ptr error) {
+        })
+        .WillOnce([](std::exception_ptr error) {
             EXPECT_THAT(dsm::what(error), ::testing::HasSubstr("Source state is final"));
-        }));
+        });
 
     _sm.addState<Done, s1, Entry>();
     _sm.addTransition<Done, e0, s0>();
@@ -1571,9 +1570,9 @@ TEST_F(DsmFixture, test_enclosed_machine_can_transition_to_final_state)
         }
     };
 
-    EXPECT_CALL(_sm, getStates()).WillOnce(Invoke([&]() {
+    EXPECT_CALL(_sm, getStates()).WillOnce([&]() {
         return TStates{_sm.createState<Initial, Entry>(), _sm.createState<Done>()};
-    }));
+    });
 
     _sm.setup();
     _sm.start();

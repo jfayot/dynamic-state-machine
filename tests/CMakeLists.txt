@@ -4,13 +4,13 @@ CPMGetPackage(googletest)
 
 add_executable(tests
   main.cpp
+  multi_file.cpp
 )
 
 target_link_libraries(tests
   PRIVATE
     dsm::dsm
-    gtest_main
-    gmock_main
+    GTest::gmock
 )
 
 if (ENABLE_DSM_COVERAGE)
