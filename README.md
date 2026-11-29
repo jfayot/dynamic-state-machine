@@ -12,7 +12,7 @@ events without adding a code-generation step or a non-standard dependency.
 ## Features
 
 - Flat or state-enclosed machine definitions
-- Hierarchical states and orthogonal regions
+- Hierarchical states, orthogonal regions, and final states
 - Entry, exit, and transition actions
 - Guarded, internal, external, and self transitions
 - Shallow and deep state history
@@ -24,6 +24,8 @@ events without adding a code-generation step or a non-standard dependency.
 - No dependencies beyond the C++ standard library
 
 ## Quick start
+
+![The initial state Off transitions to On on Switch](resources/quick_start.png)
 
 Create a machine with two states and one event:
 
@@ -149,18 +151,70 @@ version.
 
 ## Examples
 
-| Concept | Source | Diagram |
-| --- | --- | --- |
-| Minimal flat machine | [`minimal_flat.cpp`](examples/minimal_flat.cpp) | [`basic.puml`](resources/basic.puml) |
-| Minimal enclosed machine | [`minimal_enclosed.cpp`](examples/minimal_enclosed.cpp) | [`basic.puml`](resources/basic.puml) |
-| Entry and exit actions | [`entry_exit_actions.cpp`](examples/entry_exit_actions.cpp) | [`entry_exit_actions.puml`](resources/entry_exit_actions.puml) |
-| Transition action | [`transition_action.cpp`](examples/transition_action.cpp) | [`transition_action.puml`](resources/transition_action.puml) |
-| Transition guard | [`transition_guard.cpp`](examples/transition_guard.cpp) | [`transition_guard.puml`](resources/transition_guard.puml) |
-| Self transition | [`self_transition.cpp`](examples/self_transition.cpp) | [`self_transition.puml`](resources/self_transition.puml) |
-| Composite state | [`composite_state.cpp`](examples/composite_state.cpp) | [`composite_state.puml`](resources/composite_state.puml) |
-| Shallow history | [`shallow_history.cpp`](examples/shallow_history.cpp) | [`shallow_history.puml`](resources/shallow_history.puml) |
-| Deep history | [`deep_history.cpp`](examples/deep_history.cpp) | [`deep_history.puml`](resources/deep_history.puml) |
-| Orthogonal regions | [`orthogonal_regions.cpp`](examples/orthogonal_regions.cpp) | [`orthogonal_regions.puml`](resources/orthogonal_regions.puml) |
+### Minimal machine
+
+![Initial state s0 transitions to s1 on e1](resources/basic.png)
+
+[Flat C++](examples/minimal_flat.cpp) · [Enclosed C++](examples/minimal_enclosed.cpp) · [PlantUML](resources/basic.puml)
+
+### Entry and exit actions
+
+![Transition on e1 runs onExit in s0 and onEntry in s1](resources/entry_exit_actions.png)
+
+[C++](examples/entry_exit_actions.cpp) · [PlantUML](resources/entry_exit_actions.puml)
+
+### Transition action
+
+![Transition from s0 to s1 on e1 runs onEvent1](resources/transition_action.png)
+
+[C++](examples/transition_action.cpp) · [PlantUML](resources/transition_action.puml)
+
+### Transition guard
+
+![Transition from s0 to s1 on e1 runs onEvent1 when the guard accepts the event](resources/transition_guard.png)
+
+[C++](examples/transition_guard.cpp) · [PlantUML](resources/transition_guard.puml)
+
+### Internal self transition
+
+![Event e1 runs onEvent1 within s0](resources/self_transition.png)
+
+[C++](examples/self_transition.cpp) · [PlantUML](resources/self_transition.puml)
+
+### Composite state
+
+![Composite state s0 starts in nested state s1 and moves to s2 on e1](resources/composite_state.png)
+
+[C++](examples/composite_state.cpp) · [PlantUML](resources/composite_state.puml)
+
+### Shallow history
+
+![Re-entering s1 through H restores its last direct child](resources/shallow_history.png)
+
+[C++](examples/shallow_history.cpp) · [PlantUML](resources/shallow_history.puml)
+
+### Deep history
+
+![Re-entering s1 through H star restores the nested active states](resources/deep_history.png)
+
+[C++](examples/deep_history.cpp) · [PlantUML](resources/deep_history.puml)
+
+### Orthogonal regions
+
+![Composite state s0 contains two regions with independent transitions](resources/orthogonal_regions.png)
+
+[C++](examples/orthogonal_regions.cpp) · [PlantUML](resources/orthogonal_regions.puml)
+
+### Final state
+
+![Finish moves the workflow from Running to the final state Done](resources/final_state.png)
+
+`Finish` enters `Done`. At that point `completed()` is true, and the final
+state remains available for inspection until `stop()`.
+
+[C++](examples/final_state.cpp) · [PlantUML](resources/final_state.puml)
+
+Regenerate the diagrams with `plantuml -tpng -nometadata -Sdpi=144 resources/*.puml`.
 
 ## Build and test
 

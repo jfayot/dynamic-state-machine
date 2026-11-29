@@ -1,0 +1,5 @@
+@startuml
+hide empty description
+[*] -right-> Off
+Off -right-> On : Switch
+@enduml

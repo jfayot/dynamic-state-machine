@@ -1,0 +1,6 @@
+@startuml
+hide empty description
+state Done <<end>>
+[*] -right-> Running
+Running -right-> Done : Finish
+@enduml
