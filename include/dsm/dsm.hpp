@@ -1830,18 +1830,6 @@ namespace dsm
             return sstr.str();
         }
 
-        void preProcess() const
-        {
-            if (nullptr == m_topSm) return;
-            topSm()->m_processing = true;
-        }
-
-        void postProcess() const
-        {
-            if (nullptr == m_topSm) return;
-            topSm()->m_processing = false;
-        }
-
         template <typename EventType>
         void submitEvent(EventType&& evt, bool deferred) const
         {
@@ -1849,15 +1837,31 @@ namespace dsm
 
             if (!canProcess()) return;
 
-            if (!isProcessing())
+            if (isProcessing())
             {
-                preProcess();
-                const bool handled = processEventImpl(evt, false);
-                postProcess();
-                if (!deferred || handled) return;
+                topSm()->m_postedTransitions.emplace(std::forward<EventType>(evt), deferred);
+                return;
             }
 
-            topSm()->m_postedTransitions.emplace(std::forward<EventType>(evt), deferred);
+            bool handled = false;
+            topSm()->dispatch([&]() { handled = processEventImpl(evt, false); });
+            if (deferred && !handled && topSm()->canDrain())
+            {
+                topSm()->m_postedTransitions.emplace(std::forward<EventType>(evt), true);
+            }
+        }
+
+        template <typename Callback>
+        void submitTransition(Callback callback)
+        {
+            if (!isProcessing())
+            {
+                topSm()->dispatch(callback);
+                return;
+            }
+
+            auto transition = std::make_unique<details::Transition<void>>(std::move(callback));
+            topSm()->m_postedTransitions.push(details::PostedTransition{transition.release()});
         }
 
     public:
@@ -2221,16 +2225,7 @@ namespace dsm
                 return topSm->transitImpl(nullptr, data, false);
             };
 
-            if (false == isProcessing())
-            {
-                preProcess();
-                cb();
-                postProcess();
-            }
-            else
-            {
-                topSm()->m_postedTransitions.emplace(new details::Transition<void>(cb));
-            }
+            submitTransition(std::move(cb));
         }
 
         /**
@@ -2258,16 +2253,7 @@ namespace dsm
                 return topSm->transitImpl(evt, data, false);
             };
 
-            if (false == isProcessing())
-            {
-                preProcess();
-                cb();
-                postProcess();
-            }
-            else
-            {
-                topSm()->m_postedTransitions.emplace(new details::Transition<void>(cb));
-            }
+            submitTransition(std::move(cb));
         }
 
         /**
@@ -2288,8 +2274,8 @@ namespace dsm
 
         /**
          * @brief       Posts an event for processing after the ongoing event.
-         * @details     Processes the event immediately if idle. The queue copies lvalues
-         *              and moves non-const rvalues when supported.
+         * @details     An idle call processes the event and drains follow-up work.
+         *              The queue copies lvalues and moves non-const rvalues when supported.
          */
         template <typename EventType>
         void postEvent(const EventType& evt) const
@@ -2356,6 +2342,56 @@ namespace dsm
         {
             m_pendingTransitions.clear();
             while (!m_postedTransitions.empty()) m_postedTransitions.pop();
+        }
+
+        template <typename Operation>
+        void dispatch(Operation&& operation) const
+        {
+            struct ProcessingScope
+            {
+                bool& processing;
+                ~ProcessingScope() { processing = false; }
+            } scope{m_processing};
+
+            m_processing = true;
+            std::forward<Operation>(operation)();
+            drainQueuedTransitions();
+        }
+
+        void drainQueuedTransitions() const
+        {
+            while (canDrain())
+            {
+                const auto postedCount = m_postedTransitions.size();
+                for (std::size_t i = 0; i < postedCount; ++i)
+                {
+                    m_pendingTransitions.push_back(std::move(m_postedTransitions.front()));
+                    m_postedTransitions.pop();
+                }
+
+                const auto pendingCount = m_pendingTransitions.size();
+                for (std::size_t i = 0; i < pendingCount && canDrain(); ++i)
+                {
+                    auto pending = std::move(m_pendingTransitions.front());
+                    m_pendingTransitions.pop_front();
+
+                    if (pending.m_transition != nullptr)
+                    {
+                        static_cast<details::Transition<void>*>(pending.m_transition)->exec();
+                    }
+                    else if (!this->processEventImpl(*pending.m_evt, false) && pending.m_deferred)
+                    {
+                        m_pendingTransitions.push_back(std::move(pending));
+                    }
+                }
+
+                if (m_postedTransitions.empty()) break;
+            }
+        }
+
+        bool canDrain() const
+        {
+            return this->started() && !this->completed();
         }
 
         /**
@@ -2426,28 +2462,26 @@ namespace dsm
         }
 
         /**
-         * @brief   tearDown
-         * @details Clears the statemachine: removes all states and transitions
+         * @brief   Removes all states, transitions, and queued work from a stopped machine.
          */
         void clear()
         {
-            if (this->started()) return;
+            if (this->started() || m_processing) return;
 
+            clearQueuedTransitions();
             this->clearImpl();
         }
 
         /**
-         * @brief   start
-         * @details Starts the statemachine. Forwarded to implementation
+         * @brief   Starts the machine and drains work posted by entry callbacks.
          */
         void start()
         {
             try
             {
-                if (this->started()) return;
+                if (this->started() || m_processing) return;
 
-                // Forward to implementation
-                this->startImpl(nullptr, false);
+                dispatch([this]() { this->startImpl(nullptr, false); });
             }
             catch (...)
             {
@@ -2923,57 +2957,13 @@ namespace dsm
         }
 
         /**
-         * @brief   processEvent
-         * @details Processes the provided event. Forwarded to implementation
+         * @brief   Processes an event and drains follow-up work before returning.
+         * @details A call from a callback queues the event for the current dispatch.
          */
         template <typename EventType>
         void processEvent(const EventType& evt) const
         {
-            static_assert(details::is_event_v<EventType>, "EventType must inherit from Event");
-
-            if (!this->canProcess()) return;
-
-            this->preProcess();
-
-            // Forward to implementation
-            this->processEventImpl(evt, false);
-
-            while (!this->completed())
-            {
-                // Transfer elements from posted to pending
-                while (false == m_postedTransitions.empty())
-                {
-                    m_pendingTransitions.push_back(std::move(m_postedTransitions.front()));
-                    m_postedTransitions.pop();
-                }
-
-                // Loop over pending transitions and executed the corresponding callbacks
-                auto it = m_pendingTransitions.begin();
-                while (it != m_pendingTransitions.end() && !this->completed())
-                {
-                    details::PostedTransition& pending = *it;
-                    if (nullptr == pending.m_transition) // Posted or deferred events
-                    {
-                        bool result = this->processEventImpl(*pending.m_evt, false);
-                        if (false == pending.m_deferred || true == result)
-                        {
-                            it = m_pendingTransitions.erase(it);
-                        }
-                        else
-                        {
-                            ++it;
-                        }
-                    }
-                    else // User transition
-                    {
-                        static_cast<details::Transition<void>*>(pending.m_transition)->exec();
-                        it = m_pendingTransitions.erase(it);
-                    }
-                }
-                if (m_postedTransitions.empty()) break;
-            }
-
-            this->postProcess();
+            this->submitEvent(evt, false);
         }
 
         /**

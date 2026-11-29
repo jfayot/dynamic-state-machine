@@ -64,6 +64,12 @@ int main()
 `Entry` marks the initial state. After `start()`, `processEvent()` selects an
 eligible transition and updates the active state.
 
+Calls to `processEvent()`, `postEvent()`, and `transit()` from a callback
+queue work for the outer dispatch. Posted work runs in submission order after
+the current transition completes. During `start()`, work posted by entry
+callbacks waits until all initial regions are active. `deferEvent()` keeps
+unhandled events for later dispatch, and `clear()` discards queued work.
+
 ## Add DSM to a CMake project
 
 DSM exposes the `dsm::dsm` interface target and propagates its C++17
